@@ -2,3 +2,6 @@
 *.jpg
 *.png
 venv
+result
+page_cache
+__pycache__
