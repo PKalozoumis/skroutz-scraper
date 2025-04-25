@@ -48,7 +48,7 @@ class Category(NamedTuple):
         return cls(data['url'], data['url'])
     
     def to_json(self, data):
-        return {'url': self.url, 'path': path}
+        return {'url': self.url, 'path': self.path}
 
 class Product():
     def __init__(self, *, sku = None, name = None, manuf = None, price = None, description = None, url = None, img_url = None, slide_urls = None, has_variations = None):

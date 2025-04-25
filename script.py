@@ -39,7 +39,13 @@ if __name__ == "__main__":
         #Check if there are previous errors that need to be addressed
         if os.path.isfile(os.path.join("result", category['path'], "errors.json")):
             print(f"Error recovery for category {category['path']}\n" + "="*50)
-            error_recovery()
+
+            with open(os.path.join("result", category['path'], "errors.json"), "r") as f:
+                errors = json.load(f)
+
+            for error in errors:
+                request_category(Category(category['url'], category['path']), error)
+
         #Check if category has already been parsed
         elif os.path.isfile(os.path.join("result", category['path'], "products.json")):
             print(f"Skipping category {category['path']}")
