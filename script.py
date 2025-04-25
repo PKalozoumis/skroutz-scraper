@@ -1,4 +1,4 @@
-from category_crawler import request_category
+from category_crawler import request_category, error_recovery
 import json
 import os
 import shutil
@@ -27,22 +27,22 @@ class CrawlerState():
         self.next_category_index = next_category_index
         self.failures = failures
 
+#=========================================================================================
+
 if __name__ == "__main__":
     
     with open("categories.json", "r") as f:
         categories = json.load(f)
 
-    if os.path.exists("result"):
-        shutil.rmtree("result")
-
-    failures = []
-
-
     for category in categories:
-        print(f"Parsing category {category['path']}\n" + "="*50)
-        try:
+
+        #Check if there are previous errors that need to be addressed
+        if os.path.isfile(os.path.join("result", category['path'], "errors.json")):
+            print(f"Error recovery for category {category['path']}\n" + "="*50)
+            error_recovery()
+        #Check if category has already been parsed
+        elif os.path.isfile(os.path.join("result", category['path'], "products.json")):
+            print(f"Skipping category {category['path']}")
+        else:
+            print(f"Parsing category {category['path']}\n" + "="*50)
             request_category(Category(category['url'], category['path']))
-        except KeyboardInterrupt as e:
-            print(e.args[0])
-            
-        print()

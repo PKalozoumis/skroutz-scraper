@@ -9,6 +9,7 @@ import shutil
 import sys
 from rich.progress import Progress, BarColumn, TextColumn
 from fake_useragent import UserAgent
+import traceback
 
 from helper import Category, request_image, Product
 
@@ -35,6 +36,7 @@ class Message():
         INFO = 2
         MAKE_PROGRESS_BARS = 3
         ADVANCE = 4
+        PRODUCT = 5
 
     type: Type = None
     contents: Any = None
@@ -45,7 +47,7 @@ def request_page(url: str, *, caching: bool = True) -> BeautifulSoup:
 
     if caching:
         if not os.path.isdir("page_cache"):
-            os.makedirs("page_cache")
+            os.makedirs("page_cache", exist_ok=True)
 
         filename = re.match("^.*/([\w\-]+\.html)", url).group(1)
     
@@ -91,41 +93,7 @@ def request_page(url: str, *, caching: bool = True) -> BeautifulSoup:
 
 #=========================================================================================
 
-# The image download stages are separate functions
-# because we need to be able to run them individually if they failed
-
-def get_product_thumbnail(thumbnail_url: str, product_sku: str, img_folder_path: str):
-    try:
-        yield Message(Message.Type.INFO, "Requesting thumbnail...")
-        request_image(thumbnail_url).save(os.path.join(img_folder_path, f"{product_sku}_thumbnail.jpg"), "JPEG")
-    except KeyboardInterrupt:
-        #The keyboard interrupt is something that can happen anywhere
-        #It needs to be controller by outer code
-        raise KeyboardInterrupt(Message(Message.Type.ERROR, "Failed to get thumbnail"))
-    except:
-        yield Message(Message.Type.ERROR, "Failed to get thumbnail")
-        #Here you should return the product JSON, as it has already been created
-
-#=========================================================================================
-
-def get_product_slides(slide_urls: list[str], product_sku: str, img_folder_path: str, start: int = 0):
-    try:
-        for j, slide in list(enumerate(slide_urls))[start:]:
-            request_image(slide).save(os.path.join(img_folder_path, f"{product_sku}_slide_{j:02}.jpg"), "JPEG")
-            yield Message(Message.Type.ADVANCE, {'cur': j, 'max': len(slide_urls)})
-    except KeyboardInterrupt:
-        #The keyboard interrupt is something that can happen anywhere
-        #It needs to be controller by outer code
-        raise KeyboardInterrupt(Message(Message.Type.ERROR, f"Failed at slide stage"))
-    except:
-        yield Message(Message.Type.ERROR, f"Failed at slide stage")
-
-#=========================================================================================
-
-def request_product(product_index: int, work, full_path, message_queue: Queue):
-
-    # This is not a separate function, like the images,
-    # because if we failed at this stage, we might as well run the entire request_product
+def get_product_info(work):
     try:
         prod = Product()
 
@@ -199,48 +167,149 @@ def request_product(product_index: int, work, full_path, message_queue: Queue):
                 #See if product has variations
                 prod.has_variations = soup.select_one("div.variations") is not None
 
-                message_queue.put_nowait(Message(Message.Type.INFO, f"Created product with SKU {prod.sku}"))
+                #message_queue.put_nowait(Message(Message.Type.INFO, f"Created product with SKU {prod.sku}"))
+                yield Message(Message.Type.PRODUCT, {
+                    'msg': f"Created product with SKU {prod.sku}",
+                    'product': prod
+                })
                 break
             except KeyboardInterrupt:
                 raise KeyboardInterrupt
             except:
-                message_queue.put_nowait(Message(Message.Type.INFO, "Retrying..."))
-    except: #Accepts keyboard interrupt, or other exceptions
-        message_queue.put(Message(Message.Type.ERROR, "Failed at product creation stage"))
-        sys.exit()
+                yield Message(Message.Type.INFO, "Retrying...")
+                #message_queue.put_nowait(Message(Message.Type.INFO, "Retrying..."))
 
-    #Downloading images
-    #--------------------------------------------------------------------------------------------
+    except KeyboardInterrupt:
+        raise KeyboardInterrupt(Message(Message.Type.ERROR, {
+            'type': "product",
+            'msg': "Failed at product creation stage",
+            'data': {}
+        }))
+    except:
+        yield Message(Message.Type.ERROR, {
+            'type': "product",
+            'msg': "Failed at product creation stage",
+            'data': {}
+        })
+
+#=========================================================================================
+
+# The image download stages are separate functions
+# because we need to be able to run them individually if they failed
+
+def get_product_thumbnail(thumbnail_url: str, product_sku: str, img_folder_path: str):
     try:
+        yield Message(Message.Type.INFO, "Requesting thumbnail...")
+        request_image(thumbnail_url).save(os.path.join(img_folder_path, f"{product_sku}_thumbnail.jpg"), "JPEG")
+
+    except:
+        yield Message(Message.Type.ERROR, {
+            'type': "thumbnail",
+            'msg': "Failed at thumbnail stage",
+            'data': {}
+        })
+    '''
+    except KeyboardInterrupt:
+        #The keyboard interrupt is something that can happen anywhere
+        #It needs to be controller by outer code
+        raise KeyboardInterrupt(Message(Message.Type.ERROR, {
+            'type': "thumbnail",
+            'msg': "Failed at thumbnail stage",
+            'data': {}
+        }))
+    '''
+    
+
+#=========================================================================================
+
+def get_product_slides(slide_urls: list[str], product_sku: str, img_folder_path: str, start: int = 0):
+    try:
+        for j, slide in list(enumerate(slide_urls))[start:]:
+            request_image(slide).save(os.path.join(img_folder_path, f"{product_sku}_slide_{j:02}.jpg"), "JPEG")
+            yield Message(Message.Type.ADVANCE, {'cur': j, 'max': len(slide_urls)})
+    except:
+        yield Message(Message.Type.ERROR,{
+            'type': "slide",
+            'msg': f"Failed at slide stage ({j}/{len(slide_urls)} downloaded)",
+            'data': {'start': j}
+        })
+    '''
+    except KeyboardInterrupt:
+        #The keyboard interrupt is something that can happen anywhere
+        #It needs to be controller by outer code
+        raise KeyboardInterrupt(Message(Message.Type.ERROR,{
+            'type': "slide",
+            'msg': f"Failed at slide stage ({j}/{len(slide_urls)} downloaded)",
+            'data': {'start': j}
+        }))
+    '''
+    
+
+#=========================================================================================
+
+def work_function(product_index: int, work, full_path, message_queue: Queue):
+
+    try:
+        #Product info
+        #--------------------------------------------------------------------------------------------
+        for msg in get_product_info(work):
+            if msg.type == Message.Type.PRODUCT:
+                message_queue.put_nowait(msg)
+                prod = msg.contents['product']
+            elif msg.type == Message.Type.INFO:
+                message_queue.put_nowait(msg)
+
+        #Image directory
+        #--------------------------------------------------------------------------------------------
         img_path = os.path.join(full_path, f"{product_index:02}_{prod.sku}")
-        os.makedirs(img_path)
+        os.makedirs(img_path, exist_ok=True)
 
         product_json = prod.to_json()
 
         #Thumbnail
+        #--------------------------------------------------------------------------------------------
         for msg in get_product_thumbnail(product_json['img_url'], prod.sku, img_path):
-            message_queue.put_nowait(msg)
             if msg.type == Message.Type.ERROR:
-                sys.exit()
+                msg.contents['data']['img_url'] = product_json['img_url']
+                msg.contents['data']['slide_urls'] = product_json['slide_urls']
+                del product_json['img_url']
+                del product_json['slide_urls']
+                msg.contents['data']['product'] = product_json
+
+                raise BaseException(msg)
+
+            message_queue.put(msg)
 
         #Slides
+        #--------------------------------------------------------------------------------------------
         for msg in get_product_slides(product_json['slide_urls'], prod.sku, img_path):
-            message_queue.put_nowait(msg)
             if msg.type == Message.Type.ERROR:
-                sys.exit()
+                msg.contents['data']['slide_urls'] = product_json['slide_urls'][msg.contents['data']['start']:]
+                del product_json['img_url']
+                del product_json['slide_urls']
+                msg.contents['data']['product'] = product_json
+
+                raise BaseException(msg)
+
+            message_queue.put(msg)
 
         #Remove links from JSON and add to list
+        #--------------------------------------------------------------------------------------------
         del product_json['img_url']
         del product_json['slide_urls']
 
-        message_queue.put_nowait(Message(Message.Type.END, f"Done {product_index:02}"))
+        message_queue.put_nowait(Message(Message.Type.END, product_json))
 
         return prod
-    except KeyboardInterrupt as e:
+    except BaseException as e:
         if e.args:
             message_queue.put_nowait(e.args[0])
         else:
-            message_queue.put_nowait(Message(Message.Type.ERROR, f"Unknown failure"))
+            message_queue.put_nowait(Message(Message.Type.ERROR,{
+            'type': "unknown",
+            'msg': f"Unknown failure",
+            'data': {}
+        }))
 
         sys.exit()
 
@@ -253,12 +322,8 @@ def on_success(result):
 
 def request_category(category: Category):
 
-    #global success
-    #success = fail_mask
-
     #Creating directories
     #--------------------------------------------------------------------------
-
     full_path = os.path.join("result", category.path)
     os.makedirs(full_path, exist_ok=True)
 
@@ -279,7 +344,7 @@ def request_category(category: Category):
     workload = soup.select("ol#sku-list > li")[:5]
 
     for i, w in enumerate(workload):
-        p = Process(target=request_product, args=(i, w.prettify(), full_path, queues[i]))
+        p = Process(target=work_function, args=(i, w.prettify(), full_path, queues[i]))
         p.start()
         processes.append(p)
 
@@ -308,52 +373,100 @@ def request_category(category: Category):
     for i in range(5):
         update_layout(i)
 
-    #Listen for messages from the workers
     #--------------------------------------------------------------------------
+    def append_line(lines: str, i: int):
+
+        for line in lines.split("\n"):
+            if len(layout_lines[i]) == panel_size - 2:
+                layout_lines[i] = layout_lines[i][1:] + [line]
+            else:
+                layout_lines[i].append(line)
+    
+    #-------------------------------------------------------------------------------
+    errors = []
+    products = []
+
+    def message_handler(msg: Message, i: int):
+        try:
+            match msg.type:
+                case Message.Type.ERROR:
+                    append_line(msg.contents['msg'], i)
+
+                    error_state = {}
+                    error_state['product_index'] = i
+                    error_state['message'] = msg.contents['msg']
+
+                    match msg.contents['type']:
+                        case 'product':
+                            error_state['error_type'] = 'product'
+                        case 'thumbnail':
+                            error_state['error_type'] = 'thumbnail' 
+                            error_state['img_url'] = msg.contents['data']['img_url']
+                            error_state['slide_urls'] = msg.contents['data']['slide_urls']
+                            products.append(msg.contents['data']['product'])
+                        case 'slide':
+                            try:
+                                error_state['error_type'] = 'slide'
+                                error_state['slide_urls'] = msg.contents['data']['slide_urls']
+                                products.append(msg.contents['data']['product'])
+                            except:
+                                print(msg.contents)
+                        case 'unknown':
+                            error_state['error_type'] = 'product'
+
+                    errors.append(error_state)
+
+                case Message.Type.ADVANCE:
+                    if msg.contents['cur'] == 0:
+                        append_line(f"Downloaded image {msg.contents['cur']+1}/{msg.contents['max']}", i)
+                    else:
+                        layout_lines[i] = layout_lines[i][:-1]
+                        append_line(f"Downloaded image {msg.contents['cur']+1}/{msg.contents['max']}", i)
+                case Message.Type.END:
+                    append_line("Done", i)
+                    processes[i].join()
+                    finished[i] = True
+                    products.append(msg.contents)
+                case Message.Type.PRODUCT:
+                    append_line(msg.contents['msg'], i)
+                case _:
+                    append_line(msg.contents, i)
+
+        except BaseException as e:
+            traceback.print_exc()
+    #-------------------------------------------------------------------------------
+
+    #Main loop
     with Live(layout, console=console, refresh_per_second=10) as live:
         while not all(finished):
             try:
                 for i in range(5):
                     if not queues[i].empty():
-
-                        #Get message from the queue
-                        msg: Message = queues[i].get()
-
-                        #Adds another line of text to the worker's allocated area in the terminal
-                        #---------------------------------------------------------
-                        def append_line(lines: str):
-
-                            for line in lines.split("\n"):
-                                if len(layout_lines[i]) == panel_size - 2:
-                                    layout_lines[i] = layout_lines[i][1:] + [line]
-                                else:
-                                    layout_lines[i].append(line)
-                        #---------------------------------------------------------
-                        
-                        #Downloading images
-                        if msg.type == Message.Type.ADVANCE:
-                            if msg.contents['cur'] == 0:
-                                append_line(f"Downloaded image {msg.contents['cur']+1}/{msg.contents['max']}")
-                            else:
-                                layout_lines[i] = layout_lines[i][:-1]
-                                append_line(f"Downloaded image {msg.contents['cur']+1}/{msg.contents['max']}")
-                        else:
-                            append_line(msg.contents)
-
-                        #Worker finished
-                        if msg.type == Message.Type.END:
-                            processes[i].join()
-                            finished[i] = True
-
+                        msg = queues[i].get()
+                        assert(isinstance(msg, Message))
+                        message_handler(msg, i)
                         update_layout(i)
                 
             except KeyboardInterrupt:
                 for i in range(5):
                     if not finished[i]:
-                        msg: Message = queues[i].get()
-                        layout_lines[i].append(msg.contents)
+                        msg = queues[i].get()
+                        message_handler(msg, i)
                         update_layout(i)
                 break
+
+    #Once everything is done, write products and errors to files
+    #--------------------------------------------------------------------------------------
+    if len(errors) > 0:
+        with open(os.path.join(full_path, "errors.json"), "w") as f:
+            json.dump(errors, f, indent="\t", ensure_ascii=False)
+
+    with open(os.path.join(full_path, "products.json"), "w") as f:
+        json.dump(products, f, indent="\t", ensure_ascii=False)
+
+def error_recovery():
+    pass
+
 #==================================================================================================
 
 if __name__ == "__main__":
