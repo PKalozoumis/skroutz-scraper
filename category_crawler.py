@@ -88,164 +88,161 @@ def request_page(url: str, *, caching: bool = True) -> BeautifulSoup:
 
     
     return BeautifulSoup(page, 'html.parser')
-    
-#==================================================================================================
-
-def get_category_images(prod_list, full_path):
-    json_list = []
-
-    with Progress(
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(),
-        TextColumn("[progress.percentage]{task.completed}/{task.total}"),
-    ) as progress:
-        num_images = sum([len(prod.slide_urls) for prod in prod_list])
-        task = progress.add_task("Downloading images...", total=num_images, start=True)
-
-        for i, product in enumerate(prod_list):
-            img_path = os.path.join(full_path, f"{i:02}_{product.sku}")
-            os.makedirs(img_path)
-
-            product_json = product.to_json()
-
-            #Download images
-            request_image(product_json['img_url']).save(os.path.join(img_path, f"{product.sku}_thumbnail.jpg"), "JPEG")
-
-            for j, slide in enumerate(product_json['slide_urls']):
-                request_image(slide).save(os.path.join(img_path, f"{product.sku}_slide_{j:02}.jpg"), "JPEG")
-                progress.update(task, advance=1)
-
-            #Remove links from JSON and add to list
-            del product_json['img_url']
-            del product_json['slide_urls']
-
-            json_list.append(product_json)
-
-    #Write JSON for all the products of this category
-    #The products as written in order of appearance in the webpage
-    print("Writing products.json...")
-    with open(os.path.join(full_path, "products.json"), "w") as f:
-        json.dump(json_list, f, indent="\t", ensure_ascii=False)
 
 #=========================================================================================
 
-def request_product(process_id: int, work, full_path, message_queue: Queue):
+# The image download stages are separate functions
+# because we need to be able to run them individually if they failed
 
-    prod = Product()
+def get_product_thumbnail(thumbnail_url: str, product_sku: str, img_folder_path: str):
+    try:
+        yield Message(Message.Type.INFO, "Requesting thumbnail...")
+        request_image(thumbnail_url).save(os.path.join(img_folder_path, f"{product_sku}_thumbnail.jpg"), "JPEG")
+    except KeyboardInterrupt:
+        #The keyboard interrupt is something that can happen anywhere
+        #It needs to be controller by outer code
+        raise KeyboardInterrupt(Message(Message.Type.ERROR, "Failed to get thumbnail"))
+    except:
+        yield Message(Message.Type.ERROR, "Failed to get thumbnail")
+        #Here you should return the product JSON, as it has already been created
 
-    #Extract name, price, thumbnail, URL from the initial page with all the products
-    #---------------------------------------------------------------------------
+#=========================================================================================
 
-    list_item = BeautifulSoup(work, "html.parser")
+def get_product_slides(slide_urls: list[str], product_sku: str, img_folder_path: str, start: int = 0):
+    try:
+        for j, slide in list(enumerate(slide_urls))[start:]:
+            request_image(slide).save(os.path.join(img_folder_path, f"{product_sku}_slide_{j:02}.jpg"), "JPEG")
+            yield Message(Message.Type.ADVANCE, {'cur': j, 'max': len(slide_urls)})
+    except KeyboardInterrupt:
+        #The keyboard interrupt is something that can happen anywhere
+        #It needs to be controller by outer code
+        raise KeyboardInterrupt(Message(Message.Type.ERROR, f"Failed at slide stage"))
+    except:
+        yield Message(Message.Type.ERROR, f"Failed at slide stage")
 
-    item = list_item.find("a", class_="js-sku-link pic")
-    card = list_item.find("div", class_="card-content")
-    img_elem = item.find("img")
+#=========================================================================================
 
-    prod.name = card.select_one("h2 > a").text.strip()
-    prod.price = card.select_one("div[data-testid='normal-price-container'] > a").text.strip()
+def request_product(product_index: int, work, full_path, message_queue: Queue):
 
-    prod.url = "https://skroutz.gr" + item["href"]
+    # This is not a separate function, like the images,
+    # because if we failed at this stage, we might as well run the entire request_product
+    try:
+        prod = Product()
 
-    if not img_elem.attrs.get("loading", None) == "lazy":
-        prod.img_url = img_elem["src"]
-        prod.img = request_image(prod.img_url)
+        #Extract name, price, thumbnail, URL from the initial page with all the products
+        #---------------------------------------------------------------------------
 
-        if prod.img:
-            prod.img.save(f"image.jpg", "jpeg")
-    else:
-        prod.img_url = None
+        list_item = BeautifulSoup(work, "html.parser")
 
-    #Click the URL to get more information about the product
-    #---------------------------------------------------------------------------
-    while True:
-        try:
-            soup = selenium_request(prod.url)
+        item = list_item.find("a", class_="js-sku-link pic")
+        card = list_item.find("div", class_="card-content")
+        img_elem = item.find("img")
 
-            prod.sku = soup.select_one("meta[itemprop='sku']")['content']
+        prod.name = card.select_one("h2 > a").text.strip()
+        prod.price = card.select_one("div[data-testid='normal-price-container'] > a").text.strip()
 
-            slides = soup.select("div[class='slide']") # This ensures that we only select the non-customer slides
+        prod.url = "https://skroutz.gr" + item["href"]
 
-            prod.slide_urls = ["https:" + slide.img['src'] for slide in slides]
+        if not img_elem.attrs.get("loading", None) == "lazy":
+            prod.img_url = img_elem["src"]
+            prod.img = request_image(prod.img_url)
 
-            prod.attrs = {}
-            for pair in soup.select("dl"):
-                prod.attrs[pair.dt.text] = pair.dd.text
+            if prod.img:
+                prod.img.save(f"image.jpg", "jpeg")
+        else:
+            prod.img_url = None
 
-            #Get the description
-            #There are many cases we need to consider
-            #-------------------------------------------------------------------
-            descr = soup.select_one("div.summary > div.description")
+        #Click the URL to get more information about the product
+        #---------------------------------------------------------------------------
+        while True:
+            try:
+                soup = selenium_request(prod.url)
 
-            #If this description is short, try to find the long one instead
-            if "short" in descr['class']:
-                descr = soup.select_one("div.summary > div.description.long")
+                #Product unique identifier
+                prod.sku = soup.select_one("meta[itemprop='sku']")['content']
 
-            #After we find the description div, we need to extract all text from p, as well as bullet points
-            descr = descr.select("p, li")
+                #Get URLs for the product's slides
+                slides = soup.select("div[class='slide']") # This ensures that we only select the non-customer slides
+                prod.slide_urls = ["https:" + slide.img['src'] for slide in slides]
 
-            prod.description = ""
+                #Product attributes
+                prod.attrs = {}
+                for pair in soup.select("dl"):
+                    prod.attrs[pair.dt.text] = pair.dd.text
 
-            for elem in descr:
-                if elem.name == "p":
-                    prod.description += elem.text + "\n"
-                elif elem.name == "li":
-                    prod.description += "- " + elem.text + "\n"
+                #Get the description
+                #There are many cases we need to consider
+                #-------------------------------------------------------------------
+                descr = soup.select_one("div.summary > div.description")
 
-            prod.description = prod.description.strip()
+                #If this description is short, try to find the long one instead
+                if "short" in descr['class']:
+                    descr = soup.select_one("div.summary > div.description.long")
 
-            prod.manuf = soup.select_one("div.manufacturer meta")['content']
-            prod.has_variations = soup.select_one("div.variations") is not None
+                #After we find the description div, we need to extract all text from p, as well as bullet points
+                #...and concatenate it
+                descr = descr.select("p, li")
 
-            break
-        except KeyboardInterrupt:
-            message_queue.put(Message(Message.Type.INFO, "Failed"))
-            sys.exit()
-        except:
-            message_queue.put_nowait(Message(Message.Type.INFO, "Retrying..."))
+                prod.description = ""
 
+                for elem in descr:
+                    if elem.name == "p":
+                        prod.description += elem.text + "\n"
+                    elif elem.name == "li":
+                        prod.description += "- " + elem.text + "\n"
 
-    message_queue.put_nowait(Message(Message.Type.INFO, f"Created product with SKU {prod.sku}"))
-    
-    #message_queue.put_nowait(Message(Message.Type.END, f"Done {process_id:02}"))
+                prod.description = prod.description.strip()
+
+                #Manufacturer
+                prod.manuf = soup.select_one("div.manufacturer meta")['content']
+
+                #See if product has variations
+                prod.has_variations = soup.select_one("div.variations") is not None
+
+                message_queue.put_nowait(Message(Message.Type.INFO, f"Created product with SKU {prod.sku}"))
+                break
+            except KeyboardInterrupt:
+                raise KeyboardInterrupt
+            except:
+                message_queue.put_nowait(Message(Message.Type.INFO, "Retrying..."))
+    except: #Accepts keyboard interrupt, or other exceptions
+        message_queue.put(Message(Message.Type.ERROR, "Failed at product creation stage"))
+        sys.exit()
 
     #Downloading images
     #--------------------------------------------------------------------------------------------
-    img_path = os.path.join(full_path, f"{process_id:02}_{prod.sku}")
-    os.makedirs(img_path)
+    try:
+        img_path = os.path.join(full_path, f"{product_index:02}_{prod.sku}")
+        os.makedirs(img_path)
 
-    product_json = prod.to_json()
+        product_json = prod.to_json()
 
-    
+        #Thumbnail
+        for msg in get_product_thumbnail(product_json['img_url'], prod.sku, img_path):
+            message_queue.put_nowait(msg)
+            if msg.type == Message.Type.ERROR:
+                sys.exit()
 
-    #Download thumbnail
-    message_queue.put_nowait(Message(Message.Type.INFO, "Requesting thumbnail..."))
-    request_image(product_json['img_url']).save(os.path.join(img_path, f"{prod.sku}_thumbnail.jpg"), "JPEG")
-    #message_queue.put_nowait(Message(Message.Type.INFO, "Got thumbnail"))
+        #Slides
+        for msg in get_product_slides(product_json['slide_urls'], prod.sku, img_path):
+            message_queue.put_nowait(msg)
+            if msg.type == Message.Type.ERROR:
+                sys.exit()
 
-    #message_queue.put_nowait(Message(Message.Type.MAKE_PROGRESS_BARS, len(product_json['slide_urls'] + 1)))
+        #Remove links from JSON and add to list
+        del product_json['img_url']
+        del product_json['slide_urls']
 
-    #Download slides
-    for j, slide in enumerate(product_json['slide_urls']):
-        request_image(slide).save(os.path.join(img_path, f"{prod.sku}_slide_{j:02}.jpg"), "JPEG")
-        message_queue.put_nowait(Message(Message.Type.ADVANCE, {'cur': j, 'max': len(product_json['slide_urls'])}))
-        #message_queue.put_nowait(Message(Message.Type.ADVANCE))
+        message_queue.put_nowait(Message(Message.Type.END, f"Done {product_index:02}"))
 
-    #Remove links from JSON and add to list
-    del product_json['img_url']
-    del product_json['slide_urls']
+        return prod
+    except KeyboardInterrupt as e:
+        if e.args:
+            message_queue.put_nowait(e.args[0])
+        else:
+            message_queue.put_nowait(Message(Message.Type.ERROR, f"Unknown failure"))
 
-    message_queue.put_nowait(Message(Message.Type.END, f"Done {process_id:02}"))
-
-    return prod
-
-    '''
-    #Write JSON for all the products of this category
-    #The products as written in order of appearance in the webpage
-    print("Writing products.json...")
-    with open(os.path.join(full_path, "products.json"), "w") as f:
-        json.dump(json_list, f, indent="\t", ensure_ascii=False)
-    '''
+        sys.exit()
 
 #=============================================================================================================
 
@@ -259,19 +256,27 @@ def request_category(category: Category):
     #global success
     #success = fail_mask
 
+    #Creating directories
+    #--------------------------------------------------------------------------
+
     full_path = os.path.join("result", category.path)
     os.makedirs(full_path, exist_ok=True)
 
     print(f"Created directory {full_path}...")
 
+    #Requesting page
+    #--------------------------------------------------------------------------
     print(f"Requesting page {category.url}...")
     soup = request_page(category.url)
-    workload = soup.select("ol#sku-list > li")[:5]
     print("Page retrieved successfully")
 
+    #Create workers
+    #--------------------------------------------------------------------------
     processes: list[Process] = []
-
     queues = [Queue() for _ in range(5)]
+    finished = [False]*5
+
+    workload = soup.select("ol#sku-list > li")[:5]
 
     for i, w in enumerate(workload):
         p = Process(target=request_product, args=(i, w.prettify(), full_path, queues[i]))
@@ -280,14 +285,12 @@ def request_category(category: Category):
 
     print("Created workers")
 
-    #result = pool.map(create_product, map(methodcaller("prettify"), work[:5]))
-
-    finished = [False]*5
+    #Create layout
+    #--------------------------------------------------------------------------
+    panel_size = 8
 
     layout = Layout()
     console = Console()
-
-    panel_size = 8
 
     layout.split_column(
         Layout(name="0", size=panel_size),
@@ -297,8 +300,6 @@ def request_category(category: Category):
         Layout(name="4", size=panel_size)
     )
 
-    
-
     layout_lines = [[] for _ in range(5)]
 
     def update_layout(i: int):
@@ -307,21 +308,29 @@ def request_category(category: Category):
     for i in range(5):
         update_layout(i)
 
+    #Listen for messages from the workers
+    #--------------------------------------------------------------------------
     with Live(layout, console=console, refresh_per_second=10) as live:
-        try:
-            while not all(finished):
+        while not all(finished):
+            try:
                 for i in range(5):
                     if not queues[i].empty():
+
+                        #Get message from the queue
                         msg: Message = queues[i].get()
 
+                        #Adds another line of text to the worker's allocated area in the terminal
                         #---------------------------------------------------------
-                        def append_line(line: str):
-                            if len(layout_lines[i]) == panel_size - 2:
-                                layout_lines[i] = layout_lines[i][1:] + [line]
-                            else:
-                                layout_lines[i].append(line)
+                        def append_line(lines: str):
+
+                            for line in lines.split("\n"):
+                                if len(layout_lines[i]) == panel_size - 2:
+                                    layout_lines[i] = layout_lines[i][1:] + [line]
+                                else:
+                                    layout_lines[i].append(line)
                         #---------------------------------------------------------
                         
+                        #Downloading images
                         if msg.type == Message.Type.ADVANCE:
                             if msg.contents['cur'] == 0:
                                 append_line(f"Downloaded image {msg.contents['cur']+1}/{msg.contents['max']}")
@@ -331,14 +340,20 @@ def request_category(category: Category):
                         else:
                             append_line(msg.contents)
 
+                        #Worker finished
                         if msg.type == Message.Type.END:
                             processes[i].join()
                             finished[i] = True
 
                         update_layout(i)
-                    
-        except KeyboardInterrupt:
-            pass
+                
+            except KeyboardInterrupt:
+                for i in range(5):
+                    if not finished[i]:
+                        msg: Message = queues[i].get()
+                        layout_lines[i].append(msg.contents)
+                        update_layout(i)
+                break
 #==================================================================================================
 
 if __name__ == "__main__":
