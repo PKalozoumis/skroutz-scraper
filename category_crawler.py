@@ -49,7 +49,8 @@ def request_page(url: str, *, caching: bool = True) -> BeautifulSoup:
         if not os.path.isdir("page_cache"):
             os.makedirs("page_cache", exist_ok=True)
 
-        filename = re.match("^.*/([\w\-]+\.html)", url).group(1)
+        m = re.match("^.*/c/\d+/(([\w\-]+)/f/[\d_]+/)?([\w\-]+\.html)", url)
+        filename = (m.group(2) + "-" if m.group(2) else "") + m.group(3)
     
     if not caching or not os.path.isfile(os.path.join("page_cache", filename)):
 
@@ -122,9 +123,12 @@ def get_product_info(work):
 
         #Click the URL to get more information about the product
         #---------------------------------------------------------------------------
+        attempts = 1
+        max_attempts = 5
+        
         while True:
             try:
-                soup = selenium_request(prod.url)
+                soup = selenium_request(prod.url, 'Chrome')
 
                 #Product unique identifier
                 prod.sku = soup.select_one("meta[itemprop='sku']")['content']
@@ -134,6 +138,7 @@ def get_product_info(work):
                 prod.slide_urls = ["https:" + slide.img['src'] for slide in slides]
 
                 #Product attributes
+                # (body > div[data-hypernova-key='SkuPage'] > main.scrollable > div.specs-container > div.specs-container div.specs-details)
                 prod.attrs = {}
                 for pair in soup.select("dl"):
                     prod.attrs[pair.dt.text] = pair.dd.text
@@ -162,7 +167,10 @@ def get_product_info(work):
                 prod.description = prod.description.strip()
 
                 #Manufacturer
-                prod.manuf = soup.select_one("div.manufacturer meta")['content']
+                # (body > div[data-hypernova-key='SkuPage'] > main.scrollable > div.specs-container > div.manufacturer)
+                manuf_element = soup.select_one("div.manufacturer meta")
+                if manuf_element:
+                    prod.manuf = manuf_element['content']
 
                 #See if product has variations
                 prod.has_variations = soup.select_one("div.variations") is not None
@@ -176,8 +184,11 @@ def get_product_info(work):
             except KeyboardInterrupt:
                 raise KeyboardInterrupt
             except:
-                yield Message(Message.Type.INFO, "Retrying...")
-                #message_queue.put_nowait(Message(Message.Type.INFO, "Retrying..."))
+                if attempts < max_attempts:
+                    yield Message(Message.Type.INFO, f"Retrying... ({attempts+1}/{max_attempts})")
+                    attempts += 1
+                else:
+                    raise BaseException
     except:
         yield Message(Message.Type.ERROR, {
             'type': "product",
@@ -380,6 +391,8 @@ def request_category(category: Category, error = None):
         p.start()
         processes.append(p)
 
+        product_index_mapping = [error['product_index']]
+
         print("Created error recovery process")
 
     #Create workers
@@ -398,6 +411,8 @@ def request_category(category: Category, error = None):
             p.start()
             processes.append(p)
 
+        product_index_mapping = list(range(5))
+
         print("Created workers")
 
     nprocs = len(processes)
@@ -413,7 +428,10 @@ def request_category(category: Category, error = None):
     layout_lines = [[] for _ in range(nprocs)]
 
     def update_layout(i: int):
-        layout[str(i)].update(Panel("\n".join(layout_lines[i]), title=f"{i:02}"))
+        layout[str(i)].update(Panel("\n".join(layout_lines[i]),
+            title=f"Product {product_index_mapping[i]:02} of {category.path}{ ' (error recovery)' if error is not None else ''}",
+            title_align="left"
+        ))
 
     for i in range(nprocs):
         update_layout(i)
@@ -429,11 +447,6 @@ def request_category(category: Category, error = None):
     
     #-------------------------------------------------------------------------------
     errors = []
-
-    if error is None:
-        product_index_mapping = list(range(5))
-    else:
-        product_index_mapping = [error['product_index']]
 
     def message_handler(msg: Message, i: int):
         try:
@@ -468,6 +481,7 @@ def request_category(category: Category, error = None):
                             error_state['error_type'] = 'product'
 
                     errors.append(error_state)
+                    finished[i] = True
 
                 case Message.Type.ADVANCE:
                     if msg.contents['first']:

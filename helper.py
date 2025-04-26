@@ -2,7 +2,8 @@ from bs4 import BeautifulSoup
 from typing import NamedTuple
 
 from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
+import selenium.webdriver.chrome.options
+import selenium.webdriver.firefox.options
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.action_chains import ActionChains
 
@@ -14,12 +15,26 @@ from io import BytesIO
 
 import json
 
-def selenium_request(url: str):        
-    options = Options()
-    #options.add_argument('--headless')
-    options.add_argument(f"window-size=1,1")
-    options.add_argument(f"user-agent={UserAgent().random}")
-    driver = webdriver.Chrome(options=options)
+from urllib.parse import urlparse, urlunparse
+
+def selenium_request(url: str, browser: str = 'Chrome'):
+
+    #Removes sponsored part
+    url = urlunparse(urlparse(url)._replace(query=''))
+
+    if browser == 'Firefox':
+        options = selenium.webdriver.firefox.options.Options()
+        #options.add_argument('--headless')
+        options.set_preference("general.useragent.override", UserAgent().random)
+        driver = webdriver.Firefox(options=options)
+        driver.set_window_size(1, 1)
+    elif browser == 'Chrome':
+        options = selenium.webdriver.chrome.options.Options()
+        options.add_argument('--headless')
+        options.add_argument(f"window-size=1,1")
+        options.add_argument(f"user-agent={UserAgent().random}")
+        driver = webdriver.Chrome(options=options)
+    
     driver.get(url)
     html = driver.page_source
     driver.close()
@@ -51,7 +66,7 @@ class Category(NamedTuple):
         return {'url': self.url, 'path': self.path}
 
 class Product():
-    def __init__(self, *, sku = None, name = None, manuf = None, price = None, description = None, url = None, img_url = None, slide_urls = None, has_variations = None):
+    def __init__(self, *, sku = None, name = None, manuf = None, price = None, description = None, url = None, img_url = None, slide_urls = None, has_variations = None, attrs=None):
         self.sku = sku
         self.name = name
         self.manuf = manuf
@@ -61,6 +76,7 @@ class Product():
         self.img_url = img_url
         self.slide_urls = slide_urls
         self.has_variations = has_variations
+        self.attrs = attrs
 
     def to_json(self):
         return {
@@ -72,7 +88,8 @@ class Product():
             'url': self.url,
             'img_url': self.img_url,
             'slide_urls': self.slide_urls,
-            'variations': self.has_variations
+            'variations': self.has_variations,
+            'attributes': self.attrs
         }
 
     def __str__(self):

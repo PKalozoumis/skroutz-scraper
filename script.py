@@ -36,15 +36,23 @@ if __name__ == "__main__":
 
     for category in categories:
 
-        #Check if there are previous errors that need to be addressed
-        if os.path.isfile(os.path.join("result", category['path'], "errors.json")):
-            print(f"Error recovery for category {category['path']}\n" + "="*50)
+        errpath = os.path.join("result", category['path'], "errors.json")
 
-            with open(os.path.join("result", category['path'], "errors.json"), "r") as f:
+        #Check if there are previous errors that need to be addressed
+        if os.path.isfile(errpath):
+
+            with open(errpath, "r") as f:
                 errors = json.load(f)
 
-            for error in errors:
-                request_category(Category(category['url'], category['path']), error)
+            #If all failed at the first stage, then might as well run the scraper like normal
+            if len(errors) == 5 and all(x['error_type'] == 'product' for x in errors):
+                os.remove(errpath)
+                print(f"Parsing category {category['path']}\n" + "="*50)
+                request_category(Category(category['url'], category['path']))
+            else:
+                print(f"Error recovery for category {category['path']}\n" + "="*50)
+                for error in errors:
+                    request_category(Category(category['url'], category['path']), error)
 
         #Check if category has already been parsed
         elif os.path.isfile(os.path.join("result", category['path'], "products.json")):
