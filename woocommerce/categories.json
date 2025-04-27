@@ -1,0 +1,106 @@
+[
+    {
+        "name": "Μπάσκετ",
+        "slug": "basketball",
+        "children": [
+            {
+                "name": "Μπάλες Μπάσκετ",
+                "slug": "basketball-balls"
+            },
+            {
+                "name": "Κάλτσες Μπάσκετ",
+                "slug": "basketball-socks"
+            },
+            {
+                "name": "Μπασκετικά Παπούτσια",
+                "slug": "basketball-shoes"
+            },
+            {
+                "name": "Φανέλες Μπάσκετ",
+                "slug": "basketball-shirts"
+            },
+            {
+                "name": "Σορτς Μπάσκετ",
+                "slug": "basketball-shorts"
+            }
+        ]
+    },
+    {
+        "name": "Ποδόσφαιρο",
+        "slug": "football",
+        "children": [
+            {
+                "name": "Μπάλες Ποδοσφαίρου",
+                "slug": "football-balls"
+            },
+            {
+                "name": "Γάντια Τερματοφύλακα",
+                "slug": "gloves"
+            },
+            {
+                "name": "Επικαλαμίδες",
+                "slug": "shinguards"
+            },
+            {
+                "name": "Κάλτσες Ποδοσφαίρου",
+                "slug": "football-socks"
+            },
+            {
+                "name": "Ποδοσφαιρικά Παπούτσια",
+                "slug": "football-shoes"
+            },
+            {
+                "name": "Ποδοσφαιρικές Φανέλες",
+                "slug": "football-shirts"
+            },
+            {
+                "name": "Σορτς Ποδοσφαίρου",
+                "slug": "football-shorts"
+            }
+        ]
+    },
+    {
+        "name": "Εξοπλισμός Γυμναστικής",
+        "slug": "fitness",
+        "children": [
+            {
+                "name": "Βαράκια",
+                "slug": "weights"
+            },
+            {
+                "name": "Στρώματα",
+                "slug": "mats"
+            },
+            {
+                "name": "Αθλητικά Παπούτσια",
+                "slug": "fitness-shoes"
+            },
+            {
+                "name": "Φούτερ",
+                "slug": "sweatshirts"
+            },
+            {
+                "name": "Φόρμες",
+                "slug": "tracksuits"
+            }
+        ]
+    },
+    {
+        "name": "Τένις",
+        "slug": "tennis",
+        "children": [
+            {
+                "name": "Μπαλάκια Τένις",
+                "slug": "tennis-balls"
+            },
+            {
+                "name": "Ρακέτες Τένις",
+                "slug": "rackets"
+            },
+            {
+                "name": "Παπούτσια Τένις",
+                "slug": "tennis-shoes"
+            }
+        ]
+    }
+]
