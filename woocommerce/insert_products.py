@@ -10,85 +10,81 @@ import os
 import random
 import sys
 import json
+from wc_helper import get_products
+import json
+from woocommerce import API
+import urllib3
+from dotenv import load_dotenv
 
-category_mapping = {
-    "basketball": "Μπάσκετ",
-    "basketball/balls": "Μπάλες Μπάσκετ",
-    "basketball/socks": "Κάλτσες Μπάσκετ",
-    "basketball/shoes": "Μπασκετικά Παπούτσια",
-    "basketball/shirts": "Φανέλες Μπάσκετ",
-    "basketball/shorts": "Σορτς Μπάσκετ",
-  
-    "football": "Ποδόσφαιρο",
-    "football/balls": "Μπάλες Ποδοσφαίρου",
-    "football/gloves": "Γάντια Τερματοφύλακα",
-    "football/shinguards": "Επικαλαμίδες",
-    "football/socks": "Κάλτσες Ποδοσφαίρου",
-    "football/shoes": "Ποδοσφαιρικά Παπούτσια",
-    "football/shirts": "Ποδοσφαιρικές Φανέλες",
-    "football/shorts": "Σορτς Ποδοσφαίρου",
-  
-    "fitness": "Εξοπλισμός Γυμναστικής",
-    "fitness/weights": "Βαράκια",
-    "fitness/mats": "Στρώματα",
-    "fitness/shoes": "Αθλητικά Παπούτσια",
-    "fitness/sweatshirts": "Φούτερ",
-    "fitness/tracksuits": "Φόρμες",
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-    "tennis": "Τένις",
-    "tennis/balls": "Μπαλάκια Τένις",
-    "tennis/rackets": "Ρακέτες Τένις",
-    "tennis/shoes": "Παπούτσια Τένις"
-}
+load_dotenv("credentials.env")
+
+wc = API(
+    url = os.getenv("WP_URL"),
+    consumer_key = os.getenv("WP_CONSUMER_KEY"),
+    consumer_secret = os.getenv("WP_CONSUMER_SECRET"), #🤫
+    version = "wc/v3",
+    verify_ssl=False,
+    timeout=10
+)
 
 csv_data = []
 
-for dir, subdirs, files in os.walk("../result"):
-    for file in files:
-        if file == "products.json":
+with open("category_mapping.json", "r") as f:
+    category_mapping = json.load(f)
 
-            #Get the category name
-            #---------------------------------------------------------------------------
-            p = dir.split(os.sep)[2:]
+with open("image_mapping.json", "r") as f:
+    image_mapping = json.load(f)
 
-            top_level_cat = category_mapping[p[0]]
-            full_cat = category_mapping["/".join(p)]
+for product, path, i in get_products():
+    #Get the category name
+    #---------------------------------------------------------------------------
+    top_level_cat = category_mapping[path.split("/")[0]]
+    full_cat = category_mapping[path]
 
-            cat = top_level_cat + ", " + top_level_cat + " > " + full_cat
+    data = {
+        'name': product['name'],
+        'SKU': product['sku'],
+        'short_description': product['description'],
+        'regular_price': product['price'].translate(str.maketrans(',', '.', '€')).strip(),
+        'type': 'simple',
+        'manage_stock': True,
+        'stock_quantity': random.randint(2, 28),
+        'categories': [{'id': full_cat}],
+        'images': [],
+        'attributes': [],
+        'status': 'publish',
+    }
 
-            #Open file
-            #---------------------------------------------------------------------------
-            with open(os.path.join(dir, file), "r") as f:
-                products = json.load(f)
+    #Attributes
+    #-------------------------------------------------------------------------------
+    #There are two types of attributes:
+    #   Global: They have an ID. They are one of the pre-created attributes that can be used across products
+    #   Non-global: They have no ID. They are specific to this product
+    #Either can be (optionally) used for variations
 
-            for i, product in enumerate(products):
-                data = {
-                    'Type': 'simple',
-                    'SKU': None,
-                    'Name': None,
-                    'Published': 1,
-                    'Short description': '',
-                    'Stock': random.randint(2, 28),
-                    'Regular price': None,
-                    'Images': None,
-                    'Categories': cat
-                }
-                
-                data['SKU'] = product['sku']
-                data['Name'] = product['name']
-                data['Short description'] = product['description']
-                data['Regular price'] = product['price'].translate(str.maketrans(',', '.', '€')).strip()
+    #For now, we're creating non-global attributes
+    data['attributes'] = [{'name': attr, 'options': [value]} for attr, value in product['attributes'].items()]
 
-                #Get product images
-                #-------------------------------------------------------------------------------
-                images = sorted(os.listdir(os.path.join(dir, f"{i:02}_{product['sku']}")))
+    #Get product images
+    #-------------------------------------------------------------------------------
+    images = sorted(os.listdir(os.path.join("../result", path, f"{i:02}_{product['sku']}")))
+    url_prefix = "https://localhost/wordpress/wp-content/uploads/2025/04/"
 
-                #http://localhost/wordpress/wp-content/uploads/2025/04/36150950_slide_04.jpg
+    data['images'] = [{'id': image_mapping[img]} for img in images[0:-1]] #We are skipping the thumbnail
 
-                url_prefix = "http://localhost/wordpress/wp-content/uploads/2025/04/"
+    #Insert data
+    #-------------------------------------------------------------------------------
+    resp = wc.post("products", data)
+    resp_data = resp.json()
 
-                data['Images'] = ", ".join([url_prefix + img for img in images[-1:] + images[0:-1]])
-                csv_data.append(data)
+    if resp.ok:
+        print(f"Added product \"{product['name']}\" successfully")
+        #return (product['name'], resp_data['id'])
+    else:
+        print(resp_data)
+        #print(f"There is already a brand with the name {product['name']} and ID {resp_data['data']['resource_id']}")
+        #return (product['name'], resp_data['data']['resource_id'])
 
 
-pd.DataFrame(csv_data).to_csv("res.csv")

@@ -10,43 +10,42 @@ from dotenv import load_dotenv
 import sys
 import urllib3
 from multiprocessing import Pool
+from woocommerce import API
+from wc_helper import get_products
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 load_dotenv("credentials.env")
 
-endpoint = "/wp-json/wc/v3/products/brands"
-url = os.getenv('WP_URL') + endpoint
-
-username = os.getenv('WP_CONSUMER_KEY')
-password = os.getenv('WP_CONSUMER_SECRET')
-auth = (username, password)
-
-def get_products():
-    for dir, subdirs, files in os.walk("../result"):
-        for file in files:
-            if file == "products.json":
-                with open(os.path.join(dir, file), "r") as f:
-                    products = json.load(f)
-
-                yield from products
+wc = API(
+    url = os.getenv("WP_URL"),
+    consumer_key = os.getenv("WP_CONSUMER_KEY"),
+    consumer_secret = os.getenv("WP_CONSUMER_SECRET"), #🤫
+    version = "wc/v3",
+    verify_ssl=False,
+    timeout=10
+)
 
 manufs = set()
 
-for product in get_products():
+for product, path, _ in get_products():
     manufs.add(product['manufacturer'])
     
 manufs -= {None}
 
 def worker(brand: str):
-    resp = requests.post(url, auth=auth, data={'name': brand}, verify=False)
+    resp = wc.post("products/brands", {
+        'name': brand
+    })
+
+    data = resp.json()
+
     if resp.ok:
         print(f"Added brand \"{brand}\" successfully")
-        return (brand, resp.json()['id'])
+        return (brand, data['id'])
     else:
-        #Brand id: data['data']['resource_id']
-        print(f"Failed to create brand \"{brand}\": {resp.json()['message']}")
-        return None
+        print(f"There is already a brand with the name {brand} and ID {data['data']['resource_id']}")
+        return (brand, data['data']['resource_id'])
 
 
 with Pool(processes=len(list(manufs))) as pool:
@@ -56,6 +55,5 @@ mapping_list = [x for x in res if x is not None]
 
 if mapping_list:
     mapping = dict(mapping_list)
-    print(mapping)
     with open("brand_mapping.json", "w") as f:
         json.dump(mapping, f, indent="\t", ensure_ascii=False)

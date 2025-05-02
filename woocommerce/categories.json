@@ -81,12 +81,12 @@
             {
                 "name": "Βαράκια",
                 "slug": "weights",
-                "path": "weights"
+                "path": "fitness/weights"
             },
             {
                 "name": "Στρώματα",
                 "slug": "mats",
-                "path": "mats"
+                "path": "fitness/mats"
             },
             {
                 "name": "Αθλητικά Παπούτσια",
