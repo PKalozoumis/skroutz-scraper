@@ -2,104 +2,128 @@
     {
         "name": "Μπάσκετ",
         "slug": "basketball",
+        "path": "basketball",
         "children": [
             {
                 "name": "Μπάλες Μπάσκετ",
-                "slug": "basketball-balls"
+                "slug": "basketball-balls",
+                "path": "basketball/balls"
             },
             {
                 "name": "Κάλτσες Μπάσκετ",
-                "slug": "basketball-socks"
+                "slug": "basketball-socks",
+                "path": "basketball/socks"
             },
             {
                 "name": "Μπασκετικά Παπούτσια",
-                "slug": "basketball-shoes"
+                "slug": "basketball-shoes",
+                "path": "basketball/shoes"
             },
             {
                 "name": "Φανέλες Μπάσκετ",
-                "slug": "basketball-shirts"
+                "slug": "basketball-shirts",
+                "path": "basketball/shirts"
             },
             {
                 "name": "Σορτς Μπάσκετ",
-                "slug": "basketball-shorts"
+                "slug": "basketball-shorts",
+                "path": "basketball/shorts"
             }
         ]
     },
     {
         "name": "Ποδόσφαιρο",
         "slug": "football",
+        "path": "football",
         "children": [
             {
                 "name": "Μπάλες Ποδοσφαίρου",
-                "slug": "football-balls"
+                "slug": "football-balls",
+                "path": "football/balls"
             },
             {
                 "name": "Γάντια Τερματοφύλακα",
-                "slug": "gloves"
+                "slug": "gloves",
+                "path": "football/gloves"
             },
             {
                 "name": "Επικαλαμίδες",
-                "slug": "shinguards"
+                "slug": "shinguards",
+                "path": "football/shinguards"
             },
             {
                 "name": "Κάλτσες Ποδοσφαίρου",
-                "slug": "football-socks"
+                "slug": "football-socks",
+                "path": "football/socks"
             },
             {
                 "name": "Ποδοσφαιρικά Παπούτσια",
-                "slug": "football-shoes"
+                "slug": "football-shoes",
+                "path": "football/shoes"
             },
             {
                 "name": "Ποδοσφαιρικές Φανέλες",
-                "slug": "football-shirts"
+                "slug": "football-shirts",
+                "path": "football/shirts"
             },
             {
                 "name": "Σορτς Ποδοσφαίρου",
-                "slug": "football-shorts"
+                "slug": "football-shorts",
+                "path": "football/shorts"
             }
         ]
     },
     {
         "name": "Εξοπλισμός Γυμναστικής",
         "slug": "fitness",
+        "path": "fitness",
         "children": [
             {
                 "name": "Βαράκια",
-                "slug": "weights"
+                "slug": "weights",
+                "path": "weights"
             },
             {
                 "name": "Στρώματα",
-                "slug": "mats"
+                "slug": "mats",
+                "path": "mats"
             },
             {
                 "name": "Αθλητικά Παπούτσια",
-                "slug": "fitness-shoes"
+                "slug": "fitness-shoes",
+                "path": "fitness/shoes"
             },
             {
                 "name": "Φούτερ",
-                "slug": "sweatshirts"
+                "slug": "sweatshirts",
+                "path": "fitness/sweatshirts"
             },
             {
                 "name": "Φόρμες",
-                "slug": "tracksuits"
+                "slug": "tracksuits",
+                "path": "fitness/tracksuits"
             }
         ]
     },
     {
         "name": "Τένις",
         "slug": "tennis",
+        "path": "tennis",
         "children": [
             {
                 "name": "Μπαλάκια Τένις",
-                "slug": "tennis-balls"
+                "slug": "tennis-balls",
+                "path": "tennis/balls"
             },
             {
                 "name": "Ρακέτες Τένις",
-                "slug": "rackets"
+                "slug": "rackets",
+                "path": "tennis/rackets"
             },
             {
                 "name": "Παπούτσια Τένις",
-                "slug": "tennis-shoes"
+                "slug": "tennis-shoes",
+                "path": "tennis/shoes"
             }
         ]
     }
