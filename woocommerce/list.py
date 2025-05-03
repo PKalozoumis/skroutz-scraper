@@ -36,12 +36,11 @@ def list_images(sess: Session):
 #==========================================================================================================
 
 def list_brands(sess: Session):
-    url = sess.url + "/wp-json/wc/v3/products/brands"
     page = 1
     res = {}
 
     while True:
-        resp = requests.get(url, auth=sess.auth.wp_auth, verify=False, params={'per_page':100, 'page':page})
+        resp = sess.wc.get("products/brands", params={'per_page':100, 'page':page})
         json_data = resp.json()
 
         if resp.ok:
@@ -60,12 +59,11 @@ def list_brands(sess: Session):
 #==========================================================================================================
 
 def list_categories(sess: Session):
-    url = sess.url + "/wp-json/wc/v3/products/categories"
     page = 1
     res = {}
 
     while True:
-        resp = requests.get(url, auth=sess.auth.wp_auth, verify=False, params={'per_page':100, 'page':page})
+        resp = sess.wc.get("products/categories", params={'per_page':100, 'page':page})
         json_data = resp.json()
 
         if resp.ok:
@@ -97,12 +95,11 @@ def list_categories(sess: Session):
 #==========================================================================================================
 
 def list_products(sess: Session):
-    url = sess.url + "/wp-json/wc/v3/products"
     page = 1
     res = {}
 
     while True:
-        resp = requests.get(url, auth=sess.auth.wp_auth, verify=False, params={'per_page':100, 'page':page})
+        resp = sess.wc.get("products", params={'per_page':100, 'page':page})
         json_data = resp.json()
 
         if resp.ok:
