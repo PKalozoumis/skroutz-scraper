@@ -1,0 +1,228 @@
+import requests
+import os
+import sys
+from wc_helper import Session, get_products
+import random
+import json
+from multiprocessing import Process, Pipe, Pool
+import argparse
+from functools import partial
+
+#==========================================================================================================
+
+def insert_images(sess: Session):
+    for dir, subdirs, files in os.walk("../result"):
+        for file in files:
+            if file.endswith("jpg"):
+                image_path = os.path.join(dir, file)
+
+                with open(image_path, "rb") as img:
+                    files = {
+                        'file': (image_path, img, "image/jpeg")
+                    }
+
+                    headers = {
+                        'Content-Disposition': f'attachment; filename={"productimage_" + file}',
+                        'Content-Type': 'image/jpeg'
+                    }
+
+                    # Make the request to upload the image
+                    response = requests.post(sess.url + "/wp-json/wp/v2/media", auth=sess.auth.wp_auth, data=img, headers=headers)
+
+                    # Check if the upload was successful
+                    if response.status_code == 201:
+                        print(f"Image {file} uploaded successfully!")
+                        image_data = response.json()
+                        print(f"Image URL: {image_data['source_url']}")
+                    else:
+                        print(f"Failed to upload image {file}: {response.status_code}")
+                        print(response.json())
+
+#==========================================================================================================
+
+def insert_products(sess: Session):
+    for product, path, i in get_products():
+        #Get the category name
+        #---------------------------------------------------------------------------
+        top_level_cat = sess.mapping.category_mapping[path.split("/")[0]]
+        full_cat = sess.mapping.category_mapping[path]
+
+        data = {
+            'name': product['name'],
+            'SKU': product['sku'],
+            'short_description': product['description'],
+            'regular_price': product['price'].translate(str.maketrans(',', '.', '€')).strip(),
+            'type': 'simple',
+            'manage_stock': True,
+            'stock_quantity': random.randint(2, 28),
+            'categories': [{'id': full_cat}],
+            'images': [],
+            'attributes': [],
+            'status': 'publish',
+        }
+
+        #Attributes
+        #-------------------------------------------------------------------------------
+        #There are two types of attributes:
+        #   Global: They have an ID. They are one of the pre-created attributes that can be used across products
+        #   Non-global: They have no ID. They are specific to this product
+        #Either can be (optionally) used for variations
+
+        #For now, we're creating non-global attributes
+        data['attributes'] = [{
+            'name': attr,
+            'options': [value],
+            'visible': True
+        } for attr, value in product['attributes'].items()]
+
+        #Get product images
+        #-------------------------------------------------------------------------------
+        images = sorted(os.listdir(os.path.join("../result", path, f"{i:02}_{product['sku']}")))
+        url_prefix = "https://localhost/wordpress/wp-content/uploads/2025/04/"
+
+        data['images'] = [{'id': sess.mapping.image_mapping[img]} for img in images[0:-1]] #We are skipping the thumbnail
+
+        #Insert data
+        #-------------------------------------------------------------------------------
+        resp = sess.wc.post("products", data)
+        resp_data = resp.json()
+
+        if resp.ok:
+            print(f"Added product \"{product['name']}\" successfully")
+            #return (product['name'], resp_data['id'])
+        else:
+            print(resp_data)
+            #print(f"There is already a brand with the name {product['name']} and ID {resp_data['data']['resource_id']}")
+            #return (product['name'], resp_data['data']['resource_id'])
+
+#==========================================================================================================
+
+def insert_categories(sess: Session):
+
+    #START LOCAL FUNCTION
+    #------------------------------------------------------------------------
+    def worker(category: dict, parent: int, conn):
+        category_mapping = {}
+
+        resp = sess.wc.post("products/categories", {
+            'name': category['name'],
+            'slug': category['slug'],
+            'parent': parent
+        })
+
+        data = resp.json()
+
+        id = None
+
+        if resp.ok:
+            id = data['id']
+            print(f"Created {'parent' if parent == 0 else 'child'} category \"{category['name']}\" with ID {id}")            
+        else:
+            if data['code'] == 'term_exists':
+                id = data['data']['resource_id']
+                print(f"There is already a category with the name {category['name']} and ID {id}")
+
+        assert id is not None
+
+        category_mapping[category['path']] = id
+
+        #Create processes for the children categories, if this category is not a leaf
+        if 'children' in category:
+            procs = []
+            conns = []
+
+            for child in category['children']:
+                parent_conn, child_conn = Pipe()
+                p = Process(target=worker, args=(child, id, child_conn))
+                p.start()
+                procs.append(p)
+                conns.append(parent_conn)
+
+            for c, p in zip(conns, procs):
+                p.join()
+
+                #Get the category mapping from the child
+                category_mapping = {**category_mapping, **c.recv()}
+
+        conn.send(category_mapping)
+
+    #------------------------------------------------------------------------
+    #END LOCAL FUNCTION
+
+    with open("categories.json", "r") as f:
+        cats = json.load(f)
+
+    procs = []
+    conns = []
+
+    for parent in cats:
+        parent_conn, child_conn = Pipe()
+        p = Process(target=worker, args=(parent, 0, child_conn))
+        p.start()
+        procs.append(p)
+        conns.append(parent_conn)
+
+    res = {}
+
+    for c, p in zip(conns, procs):
+        p.join()
+        res = {**res, **c.recv()}
+
+    sess.mapping.category_mapping = res
+
+#==========================================================================================================
+
+def brands_worker(sess: Session, brand: str):
+    resp = sess.wc.post("products/brands", {
+        'name': brand
+    })
+
+    data = resp.json()
+
+    if resp.ok:
+        print(f"Added brand \"{brand}\" successfully")
+        return (brand, data['id'])
+    else:
+        print(f"There is already a brand with the name {brand} and ID {data['data']['resource_id']}")
+        return (brand, data['data']['resource_id'])
+    
+#---------------------------------------------------------------------
+
+def insert_brands(sess: Session):
+    manufs = set()
+
+    for product, path, _ in get_products():
+        manufs.add(product['manufacturer'])
+        
+    manufs -= {None}
+
+    with Pool(processes=len(list(manufs))) as pool:
+        res = pool.map(partial(brands_worker, sess), manufs)
+
+    mapping_list = [x for x in res if x is not None]
+
+    if mapping_list:
+        sess.mapping.brand_mapping = dict(mapping_list)
+
+#==================================================================================================================
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--images", action="store_true", default=False)
+    parser.add_argument("--categories", action="store_true", default=False)
+    parser.add_argument("--brands", action="store_true", default=False)
+    args = parser.parse_args()
+
+    actions = [
+        (args.images, insert_images),
+        (args.categories, insert_categories),
+        (args.brands, insert_brands),
+    ]
+
+    if all([not t[0] for t in actions]):
+        print("But, there was nothing to insert")
+    else:
+        sess = Session.load("credentials.env")
+
+        for cond, func in actions:
+            if cond: func(sess)
