@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 from woocommerce import API
 import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+from itertools import islice
 
 #==================================================================================================================
 
@@ -112,7 +113,7 @@ class Session():
             consumer_secret = auth.wc_secret, #🤫
             version = "wc/v3",
             verify_ssl=False,
-            timeout=10
+            timeout=60
         )
 
         return cls(auth, wc, mapping, url)
@@ -145,3 +146,15 @@ def get_products():
 
 def split_batches(lst, n):
     return [lst[i:i + n] for i in range(0, len(lst), n)]
+
+#==================================================================================================================
+
+def batched(iterable, n, *, strict=False):
+    # batched('ABCDEFG', 3) → ABC DEF G
+    if n < 1:
+        raise ValueError('n must be at least one')
+    iterator = iter(iterable)
+    while batch := tuple(islice(iterator, n)):
+        if strict and len(batch) != n:
+            raise ValueError('batched(): incomplete batch')
+        yield batch

@@ -1,7 +1,7 @@
 import requests
 import os
 import sys
-from wc_helper import Session, get_products
+from wc_helper import Session, get_products, split_batches
 import random
 import json
 from multiprocessing import Process, Pipe, Pool
@@ -10,90 +10,114 @@ from functools import partial
 
 #==========================================================================================================
 
+def image_worker(sess: Session, image_path: str, file: str):
+    with open(image_path, "rb") as img:
+        headers = {
+            'Content-Disposition': f'attachment; filename={"productimage_" + file}',
+            'Content-Type': 'image/jpeg'
+        }
+
+        # Make the request to upload the image
+        resp = requests.post(sess.url + "/wp-json/wp/v2/media", auth=sess.auth.wp_auth, data=img.read(), headers=headers, verify=False)
+
+    # Check if the upload was successful
+    if resp.ok:
+        image_data = resp.json()
+        id = image_data['id']
+        print(f"Image {file} uploaded successfully with ID {id}!")
+        return (file, id)
+    else:
+        print(f"Failed to upload image {file}: {resp.status_code}")
+        print(resp.json())
+        return (file, None)
+
+#----------------------------------------------------------------------
+
 def insert_images(sess: Session):
+
+    work = []
+
     for dir, subdirs, files in os.walk("../result"):
         for file in files:
             if file.endswith("jpg"):
-                image_path = os.path.join(dir, file)
+                work.append((os.path.join(dir, file), file))
 
-                with open(image_path, "rb") as img:
-                    files = {
-                        'file': (image_path, img, "image/jpeg")
-                    }
+    with Pool(processes=min(50, len(work))) as pool:
+        res = pool.starmap(partial(image_worker, sess), work)
 
-                    headers = {
-                        'Content-Disposition': f'attachment; filename={"productimage_" + file}',
-                        'Content-Type': 'image/jpeg'
-                    }
-
-                    # Make the request to upload the image
-                    response = requests.post(sess.url + "/wp-json/wp/v2/media", auth=sess.auth.wp_auth, data=img, headers=headers)
-
-                    # Check if the upload was successful
-                    if response.status_code == 201:
-                        print(f"Image {file} uploaded successfully!")
-                        image_data = response.json()
-                        print(f"Image URL: {image_data['source_url']}")
-                    else:
-                        print(f"Failed to upload image {file}: {response.status_code}")
-                        print(response.json())
+    sess.mapping.image_mapping = dict(res)
+    sess.mapping.refresh()
+    sess.mapping.save()
 
 #==========================================================================================================
 
 def insert_products(sess: Session):
-    for product, path, i in get_products():
-        #Get the category name
-        #---------------------------------------------------------------------------
-        top_level_cat = sess.mapping.category_mapping[path.split("/")[0]]
-        full_cat = sess.mapping.category_mapping[path]
+    
+    batches = split_batches(list(get_products()), 25)
 
-        data = {
-            'name': product['name'],
-            'SKU': product['sku'],
-            'short_description': product['description'],
-            'regular_price': product['price'].translate(str.maketrans(',', '.', '€')).strip(),
-            'type': 'simple',
-            'manage_stock': True,
-            'stock_quantity': random.randint(2, 28),
-            'categories': [{'id': full_cat}],
-            'images': [],
-            'attributes': [],
-            'status': 'publish',
-        }
+    for batch in batches:
+        batch_data = []
+        for product, path, i in batch:
+            #Get the category name
+            #---------------------------------------------------------------------------
+            top_level_cat = sess.mapping.category_mapping[path.split("/")[0]]
+            full_cat = sess.mapping.category_mapping[path]
 
-        #Attributes
+            data = {
+                'name': product['name'],
+                'sku': product['sku'],
+                'short_description': product['description'],
+                'regular_price': product['price'].translate(str.maketrans(',', '.', '€')).strip(),
+                'type': 'simple',
+                'manage_stock': True,
+                'stock_quantity': random.randint(2, 28),
+                'categories': [{'id': full_cat}],
+                'images': [],
+                'attributes': [],
+                'status': 'publish',
+            }
+
+            #Attributes
+            #-------------------------------------------------------------------------------
+            #There are two types of attributes:
+            #   Global: They have an ID. They are one of the pre-created attributes that can be used across products
+            #   Non-global: They have no ID. They are specific to this product
+            #Either can be (optionally) used for variations
+
+            #For now, we're creating non-global attributes
+            data['attributes'] = [{
+                'name': attr,
+                'options': [value],
+                'visible': True
+            } for attr, value in product['attributes'].items()]
+
+            #Get product images
+            #-------------------------------------------------------------------------------
+            images = sorted(os.listdir(os.path.join("../result", path, f"{i:02}_{product['sku']}")))
+            url_prefix = "https://localhost/wordpress/wp-content/uploads/2025/04/"
+
+            data['images'] = [{'id': sess.mapping.image_mapping[img]} for img in images[0:-1]] #We are skipping the thumbnail
+
+            #Add to batch
+            batch_data.append(data)
+
+        #Send batch
         #-------------------------------------------------------------------------------
-        #There are two types of attributes:
-        #   Global: They have an ID. They are one of the pre-created attributes that can be used across products
-        #   Non-global: They have no ID. They are specific to this product
-        #Either can be (optionally) used for variations
-
-        #For now, we're creating non-global attributes
-        data['attributes'] = [{
-            'name': attr,
-            'options': [value],
-            'visible': True
-        } for attr, value in product['attributes'].items()]
-
-        #Get product images
-        #-------------------------------------------------------------------------------
-        images = sorted(os.listdir(os.path.join("../result", path, f"{i:02}_{product['sku']}")))
-        url_prefix = "https://localhost/wordpress/wp-content/uploads/2025/04/"
-
-        data['images'] = [{'id': sess.mapping.image_mapping[img]} for img in images[0:-1]] #We are skipping the thumbnail
-
-        #Insert data
-        #-------------------------------------------------------------------------------
-        resp = sess.wc.post("products", data)
+        resp = sess.wc.post("products/batch", {'create': batch_data})
         resp_data = resp.json()
 
         if resp.ok:
-            print(f"Added product \"{product['name']}\" successfully")
-            #return (product['name'], resp_data['id'])
+            for status in resp_data['create']:
+                id = status['id']
+                print(f"Added product \"{status['name']}\" successfully with ID {id}")
+                sess.mapping.product_mapping[status['name']] = id
+                #return (product['name'], resp_data['id'])
         else:
             print(resp_data)
             #print(f"There is already a brand with the name {product['name']} and ID {resp_data['data']['resource_id']}")
             #return (product['name'], resp_data['data']['resource_id'])
+
+    sess.mapping.save()
 
 #==========================================================================================================
 
@@ -169,6 +193,7 @@ def insert_categories(sess: Session):
         res = {**res, **c.recv()}
 
     sess.mapping.category_mapping = res
+    sess.mapping.save()
 
 #==========================================================================================================
 
@@ -203,6 +228,7 @@ def insert_brands(sess: Session):
 
     if mapping_list:
         sess.mapping.brand_mapping = dict(mapping_list)
+        sess.mapping.save()
 
 #==================================================================================================================
 
@@ -211,12 +237,14 @@ if __name__ == "__main__":
     parser.add_argument("--images", action="store_true", default=False)
     parser.add_argument("--categories", action="store_true", default=False)
     parser.add_argument("--brands", action="store_true", default=False)
+    parser.add_argument("--products", action="store_true", default=False)
     args = parser.parse_args()
 
     actions = [
         (args.images, insert_images),
         (args.categories, insert_categories),
         (args.brands, insert_brands),
+        (args.products, insert_products),
     ]
 
     if all([not t[0] for t in actions]):
