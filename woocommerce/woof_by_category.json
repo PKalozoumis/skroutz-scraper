@@ -1,0 +1,15 @@
+{
+	"id": 7116,
+	"filters": {
+		"0": {
+			"category": "/",
+			"filters": {
+				"0": "product_cat"
+			}
+		},
+		"1": {
+			"category": "",
+			"filters": {}
+		}
+	}
+}
