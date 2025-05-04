@@ -57,7 +57,7 @@
 			"use_star": "0"
 		},
 		"tax_type": {
-			"product_brand": "radio",
+			"product_brand": "select",
 			"product_visibility": "radio",
 			"product_cat": "checkbox",
 			"product_tag": "mselect",
@@ -186,7 +186,7 @@
 			"pa_tennis_shoes_use": "0"
 		},
 		"show_title_label": {
-			"product_brand": "0",
+			"product_brand": "1",
 			"product_visibility": "0",
 			"product_cat": "1",
 			"product_tag": "1",
@@ -487,7 +487,7 @@
 			"pa_tennis_shoes_use": "OR"
 		},
 		"custom_tax_label": {
-			"product_brand": "",
+			"product_brand": "\u039a\u03b1\u03c4\u03b1\u03c3\u03ba\u03b5\u03c5\u03b1\u03c3\u03c4\u03ad\u03c2",
 			"product_visibility": "",
 			"product_cat": "\u039a\u03b1\u03c4\u03b7\u03b3\u03bf\u03c1\u03af\u03b1",
 			"product_tag": "",
@@ -659,11 +659,12 @@
 			"pa_tennis_shoes_use": "0"
 		},
 		"tax": {
+			"product_brand": "1",
 			"product_cat": "1",
 			"product_tag": "1",
-			"pa_basketball_ball_use": "1",
-			"pa_basketball_ball_popular_ser": "1",
 			"pa_basketball_ball_color": "1",
+			"pa_basketball_ball_popular_ser": "1",
+			"pa_basketball_ball_use": "1",
 			"pa_basketball_shirt_color": "1",
 			"pa_basketball_shirt_sex": "1",
 			"pa_basketball_shoes_color": "1",
@@ -671,8 +672,8 @@
 			"pa_basketball_shorts_color": "1",
 			"pa_basketball_shorts_sex": "1",
 			"pa_basketball_socks_color": "1",
-			"pa_fitness_mats_color": "1",
 			"pa_fitness_mats_belt": "1",
+			"pa_fitness_mats_color": "1",
 			"pa_fitness_shoes_color": "1",
 			"pa_fitness_shoes_sex": "1",
 			"pa_fitness_shoes_type": "1",
@@ -688,9 +689,9 @@
 			"pa_football_shirts_color": "1",
 			"pa_football_shirts_sex": "1",
 			"pa_football_shoes_color": "1",
-			"pa_football_shoes_type": "1",
 			"pa_football_shoes_height": "1",
 			"pa_football_shoes_series": "1",
+			"pa_football_shoes_type": "1",
 			"pa_football_shorts_color": "1",
 			"pa_football_shorts_sex": "1",
 			"pa_football_socks_color": "1",

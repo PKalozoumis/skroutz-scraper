@@ -7,6 +7,11 @@ import json
 from multiprocessing import Process, Pipe, Pool
 import argparse
 from functools import partial
+from operator import methodcaller
+from itertools import chain
+from rich.console import Console
+
+console = Console()
 
 #==========================================================================================================
 
@@ -53,6 +58,10 @@ def insert_images(sess: Session):
 
 def insert_products(sess: Session):
     
+    #We want to map natural attribute names to their IDs
+    with open("attributes.json", "r") as f:
+        attribute_data = json.load(f)['filters']
+
     batches = split_batches(list(get_products()), 25)
 
     for batch in batches:
@@ -72,6 +81,7 @@ def insert_products(sess: Session):
                 'manage_stock': True,
                 'stock_quantity': random.randint(2, 28),
                 'categories': [{'id': full_cat}],
+                'brands': [{'id': sess.mapping.brand_mapping[product['manufacturer']]}] if product['manufacturer'] is not None else [],
                 'images': [],
                 'attributes': [],
                 'status': 'publish',
@@ -84,17 +94,27 @@ def insert_products(sess: Session):
             #   Non-global: They have no ID. They are specific to this product
             #Either can be (optionally) used for variations
 
-            #For now, we're creating non-global attributes
-            data['attributes'] = [{
-                'name': attr,
-                'options': [value],
-                'visible': True
-            } for attr, value in product['attributes'].items()]
+            category_attribute_data = dict(map(lambda dic: (dic['name'], sess.mapping.attribute_mapping["pa_" + dic['slug']]), attribute_data[path]))
+
+            for attr, value in product['attributes'].items():
+
+                #If this attribute is a global attribute of its category
+                if attr in category_attribute_data:
+                    data['attributes'].append({
+                        'id': category_attribute_data[attr],
+                        'options': [value],
+                        'visible': True
+                    })
+                else:
+                    data['attributes'].append({
+                        'name': attr,
+                        'options': [value],
+                        'visible': True
+                    })
 
             #Get product images
             #-------------------------------------------------------------------------------
             images = sorted(os.listdir(os.path.join("../result", path, f"{i:02}_{product['sku']}")))
-            url_prefix = "https://localhost/wordpress/wp-content/uploads/2025/04/"
 
             data['images'] = [{'id': sess.mapping.image_mapping[img]} for img in images[0:-1]] #We are skipping the thumbnail
 
@@ -109,8 +129,12 @@ def insert_products(sess: Session):
         if resp.ok:
             for status in resp_data['create']:
                 id = status['id']
-                print(f"Added product \"{status['name']}\" successfully with ID {id}")
-                sess.mapping.product_mapping[status['name']] = id
+                if 'error' in status:
+                    if status['error']['code'] == "woocommerce_rest_product_not_created":
+                        print(f"Could not create product: {status['error']['messafe']}")
+                else:
+                    print(f"Added product \"{status['name']}\" successfully with ID {id}")
+                    sess.mapping.product_mapping[status['name']] = id
                 #return (product['name'], resp_data['id'])
         else:
             print(resp_data)
@@ -249,8 +273,6 @@ def insert_attributes(sess: Session):
     #Send batch
     #-------------------------------------------------------------------------------
     for batch in split_batches(attributes_list, 100):
-
-        
         resp = sess.wc.post("products/attributes/batch", {'create': batch})
         resp_data = resp.json()
 

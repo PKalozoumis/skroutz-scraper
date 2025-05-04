@@ -57,7 +57,7 @@ def load_category_filters(cur: MySQLCursorAbstract):
     }
 
     with open("woof_by_category.json", "w") as f:
-        json.dump(data, f, indent="\t")
+        json.dump(data, f, indent="\t", ensure_ascii=False)
 
     return data
 
@@ -149,7 +149,7 @@ def load_husky(cur: MySQLCursorAbstract):
     }
 
     with open("woof_settings.json", "w") as f:
-        json.dump(data, f, indent="\t")
+        json.dump(data, f, indent="\t", ensure_ascii=False)
 
     return data
 
@@ -161,7 +161,7 @@ def store_husky(cur: MySQLCursorAbstract, husky=None):
             husky = json.load(f)
 
     serialized = phpserialize.dumps(husky['value']).decode()
-    console.print(serialized)
+    #console.print(serialized)
     
     cur.execute("UPDATE wp_options SET option_value=%s WHERE option_name = 'woof_settings' AND option_id=%s", (serialized, husky['id']))
 
@@ -209,7 +209,7 @@ def create_husky(cur: MySQLCursorAbstract):
 
     #Brand filter
     #---------------------------------------------------------------
-    husky['value']['tax_type']['product_brand'] = 'checkbox'
+    husky['value']['tax_type']['product_brand'] = 'select'
     husky['value']['show_title_label']['product_brand'] = '1'
     husky['value']['custom_tax_label']['product_brand'] = 'Κατασκευαστές'
     husky['value']['tax']['product_brand'] = '1'
