@@ -81,6 +81,7 @@ class Mapping():
     @product_mapping.setter
     def product_mapping(self, value: dict):
         self.mapping['product_mapping'] = value
+
     #-------------
     
     @property
@@ -90,6 +91,16 @@ class Mapping():
     @category_mapping.setter
     def category_mapping(self, value: dict):
         self.mapping['category_mapping'] = value
+
+    #-------------
+    
+    @property
+    def attribute_mapping(self) -> dict:
+        return self.mapping.get('attribute_mapping', {})
+    
+    @attribute_mapping.setter
+    def attribute_mapping(self, value: dict):
+        self.mapping['attribute_mapping'] = value
 
 #==================================================================================================================
 

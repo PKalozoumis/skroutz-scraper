@@ -45,6 +45,7 @@ def list_brands(sess: Session):
 
         if resp.ok:
             for data in json_data:
+                print(f"{data['name']} -> {data['id']}")
                 res[data['name']] = data['id']
 
         match = re.search(r'<([^>]+)>;\s*rel="next"', resp.headers.get("link") or "")
@@ -68,6 +69,7 @@ def list_categories(sess: Session):
 
         if resp.ok:
             for data in json_data:
+                print(f"{data['name']} -> {data['id']}")
                 res[data['name']] = data['id']
 
         match = re.search(r'<([^>]+)>;\s*rel="next"', resp.headers.get("link") or "")
@@ -104,6 +106,7 @@ def list_products(sess: Session):
 
         if resp.ok:
             for data in json_data:
+                print(f"{data['sku']} -> {data['id']}")
                 res[data['sku']] = data['id']
 
         match = re.search(r'<([^>]+)>;\s*rel="next"', resp.headers.get("link") or "")
@@ -117,19 +120,45 @@ def list_products(sess: Session):
 
 #==========================================================================================================
 
+def list_attributes(sess: Session):
+    page = 1
+    res = {}
+
+    while True:
+        resp = sess.wc.get("products/attributes", params={'per_page':100, 'page':page})
+        json_data = resp.json()
+
+        if resp.ok:
+            for data in json_data:
+                print(f"{data['slug']} -> {data['id']}")
+                res[data['slug']] = data['id']
+
+        match = re.search(r'<([^>]+)>;\s*rel="next"', resp.headers.get("link") or "")
+        if match:
+            page += 1
+        else:
+            break
+    
+    sess.mapping.attribute_mapping = res
+    sess.mapping.save()
+
+#==========================================================================================================
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--images", action="store_true", default=False)
     parser.add_argument("--brands", action="store_true", default=False)
     parser.add_argument("--categories", action="store_true", default=False)
     parser.add_argument("--products", action="store_true", default=False)
+    parser.add_argument("--attributes", action="store_true", default=False)
     args = parser.parse_args()
 
     actions = [
         (args.images, list_images),
         (args.brands, list_brands),
         (args.categories, list_categories),
-        (args.products, list_products)
+        (args.products, list_products),
+        (args.attributes, list_attributes)
     ]
 
     if all([not t[0] for t in actions]):

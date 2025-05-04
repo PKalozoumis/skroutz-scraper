@@ -130,7 +130,7 @@ def insert_categories(sess: Session):
 
         resp = sess.wc.post("products/categories", {
             'name': category['name'],
-            'slug': category['slug'],
+            'slug': category['path'].replace('/', '-'),
             'parent': parent
         })
 
@@ -232,12 +232,52 @@ def insert_brands(sess: Session):
 
 #==================================================================================================================
 
+def insert_attributes(sess: Session):
+
+    attributes_list = []
+
+    #Preprocess attribute data
+    #---------------------------------------------------------------------------
+    with open("attributes.json", "r") as f:
+        attribute_data = json.load(f)['filters']
+
+    for category_name, attributes in attribute_data.items():
+        for attribute in attributes:
+            attribute['name'] += f" {category_name}"
+            attributes_list.append(attribute)
+
+    #Send batch
+    #-------------------------------------------------------------------------------
+    for batch in split_batches(attributes_list, 100):
+
+        
+        resp = sess.wc.post("products/attributes/batch", {'create': batch})
+        resp_data = resp.json()
+
+        if resp.ok:
+            for status in resp_data['create']:
+                id = status['id']
+                print(f"Added attribute \"{status['slug']}\" successfully with ID {id}")
+                sess.mapping.attribute_mapping[status['slug']] = id
+                #return (product['name'], resp_data['id'])
+        else:
+            #Possible errors
+            #   woocommerce_rest_cannot_create: Slug is too long (28 characters max)
+            print(resp_data)
+            #print(f"There is already a brand with the name {product['name']} and ID {resp_data['data']['resource_id']}")
+            #return (product['name'], resp_data['data']['resource_id'])
+
+    sess.mapping.save()
+
+#==================================================================================================================
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--images", action="store_true", default=False)
     parser.add_argument("--categories", action="store_true", default=False)
     parser.add_argument("--brands", action="store_true", default=False)
     parser.add_argument("--products", action="store_true", default=False)
+    parser.add_argument("--attributes", action="store_true", default=False)
     args = parser.parse_args()
 
     actions = [
@@ -245,6 +285,7 @@ if __name__ == "__main__":
         (args.categories, insert_categories),
         (args.brands, insert_brands),
         (args.products, insert_products),
+        (args.attributes, insert_attributes),
     ]
 
     if all([not t[0] for t in actions]):

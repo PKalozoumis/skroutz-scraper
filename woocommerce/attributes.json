@@ -1,0 +1,210 @@
+{
+    "default_filter_types": {
+        "Χρήση": "checkbox",
+        "Χρώμα": "checkbox",
+        "Δημοφιλείς Σειρές": "checkbox",
+        "Τύπος": "checkbox",
+        "Φύλο": "checkbox",
+        "με Ιμάντα Μεταφοράς": "radio",
+        "Βάρος": "checkbox",
+        "Ύψος": "checkbox",
+        "Δημοφιλής Σειρά": "checkbox",
+        "Τεμάχια": "checkbox"
+    },
+    "filters":
+    {
+        "basketball/balls":[
+            {
+                "name": "Χρήση",
+                "slug": "basketball_ball_use"
+            },
+            {
+                "name": "Δημοφιλείς Σειρές",
+                "slug": "basketball_ball_popular_ser"
+            },
+            {
+                "name": "Χρώμα",
+                "slug": "basketball_ball_color"
+            }
+        ],
+        "basketball/shirts":[
+            {
+                "name": "Χρώμα",
+                "slug": "basketball_shirt_color"
+            },
+            {
+                "name": "Φύλο",
+                "slug": "basketball_shirt_sex"
+            }
+        ],
+        "basketball/shoes":[
+            {
+                "name": "Χρώμα",
+                "slug": "basketball_shoes_color"
+            },
+            {
+                "name": "Τύπος",
+                "slug": "basketball_shoes_type"
+            }
+        ],
+        "basketball/shorts":[
+            {
+                "name": "Χρώμα",
+                "slug": "basketball_shorts_color"
+            },
+            {
+                "name": "Φύλο",
+                "slug": "basketball_shorts_sex"
+            }
+        ],
+        "basketball/socks":[
+            {
+                "name": "Χρώμα",
+                "slug": "basketball_socks_color"
+            }
+        ],
+        "fitness/mats":[
+            {
+                "name": "Χρώμα",
+                "slug": "fitness_mats_color"
+            },
+            {
+                "name": "με Ιμάντα Μεταφοράς",
+                "slug": "fitness_mats_belt"
+            }
+        ],
+        "fitness/shoes":[
+            {
+                "name": "Χρώμα",
+                "slug": "fitness_shoes_color"
+            },
+            {
+                "name": "Φύλο",
+                "slug": "fitness_shoes_sex"
+            },
+            {
+                "name": "Τύπος",
+                "slug": "fitness_shoes_type"
+            }
+        ],
+        "fitness/sweatshirts":[
+            {
+                "name": "Χρώμα",
+                "slug": "fitness_sweatshirts_color"
+            },
+            {
+                "name": "Τύπος",
+                "slug": "fitness_sweatshirts_type"
+            }
+        ],
+        "fitness/tracksuits":[
+            {
+                "name": "Χρώμα",
+                "slug": "fitness_tracksuits_color"
+            },
+            {
+                "name": "Τύπος",
+                "slug": "fitness_sweatshirts_type"
+            }
+        ],
+        "fitness/weights":[
+            {
+                "name": "Βάρος",
+                "slug": "fitness_weights_weight"
+            }
+        ],
+        "football/balls":[
+            {
+                "name": "Χρώμα",
+                "slug": "football_ball_color"
+            }
+        ],
+        "football/gloves":[
+            {
+                "name": "Χρώμα",
+                "slug": "football_gloves_color"
+            },
+            {
+                "name": "Φύλο",
+                "slug": "football_gloves_sex"
+            }
+        ],
+        "football/shinguards":[
+            {
+                "name": "Χρώμα",
+                "slug": "football_shinguards_color"
+            },
+            {
+                "name": "Φύλο",
+                "slug": "football_shinguards_sex"
+            }
+        ],
+        "football/shirts":[
+            {
+                "name": "Χρώμα",
+                "slug": "football_shirts_color"
+            },
+            {
+                "name": "Φύλο",
+                "slug": "football_shirts_sex"
+            }
+        ],
+        "football/shoes":[
+            {
+                "name": "Χρώμα",
+                "slug": "football_shoes_color"
+            },
+            {
+                "name": "Τύπος",
+                "slug": "football_shoes_type"
+            },
+            {
+                "name": "Ύψος",
+                "slug": "football_shoes_height"
+            },
+            {
+                "name": "Δημοφιλής Σειρά",
+                "slug": "football_shoes_series"
+            }
+        ],
+        "football/shorts":[
+            {
+                "name": "Χρώμα",
+                "slug": "football_shorts_color"
+            },
+            {
+                "name": "Φύλο",
+                "slug": "football_shorts_sex"
+            }
+        ],
+        "football/socks":[
+            {
+                "name": "Χρώμα",
+                "slug": "football_socks_color"
+            }
+        ],
+        "tennis/balls":[
+            {
+                "name": "Τεμάχια",
+                "slug": "tennis_balls_count"
+            }
+        ],
+        "tennis/rackets":[
+
+        ],
+        "tennis/shoes":[
+            {
+                "name": "Χρώμα",
+                "slug": "tennis_shoes_color"
+            },
+            {
+                "name": "Φύλο",
+                "slug": "tennis_shoes_sex"
+            },
+            {
+                "name": "Χρήση",
+                "slug": "tennis_shoes_use"
+            }
+        ]
+    }
+}

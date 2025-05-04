@@ -145,19 +145,49 @@ def delete_brands(sess: Session):
 
 #==================================================================================================================
 
+def delete_attributes(sess: Session):
+    print("Deleting attributes...")
+
+    keys_batches = split_batches(list(sess.mapping.attribute_mapping.keys()), 100)
+    value_batches = split_batches(list(sess.mapping.attribute_mapping.values()), 100)
+
+    for key_batch, value_batch in zip(keys_batches, value_batches):
+        resp = sess.wc.post("products/attributes/batch", {
+            'delete': value_batch
+        })
+
+        if resp.ok:
+            for i, status in enumerate(resp.json()['delete']):
+                id = status['id']
+                if 'error' in status:
+                    print(f"Failed to delete attribute {id}: {status['error']['message']}")
+                else:
+                    print(f"Attribute {status['slug']} deleted successfully")
+
+                sess.mapping.attribute_mapping[key_batch[i]] = None
+        else:
+            print(f"Could not delete attribute: {resp.json()['error']['message']}")
+
+    sess.mapping.refresh()
+    sess.mapping.save()
+
+#==================================================================================================================
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--images", action="store_true", default=False)
     parser.add_argument("--categories", action="store_true", default=False)
     parser.add_argument("--brands", action="store_true", default=False)
     parser.add_argument("--products", action="store_true", default=False)
+    parser.add_argument("--attributes", action="store_true", default=False)
     args = parser.parse_args()
 
     actions = [
         (args.images, delete_images),
         (args.categories, delete_categories),
         (args.brands, delete_brands),
-        (args.products, delete_products)
+        (args.products, delete_products),
+        (args.attributes, delete_attributes),
     ]
 
     if all([not t[0] for t in actions]):
