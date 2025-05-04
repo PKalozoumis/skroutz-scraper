@@ -17,8 +17,9 @@ console = Console()
 
 def image_worker(sess: Session, image_path: str, file: str):
     with open(image_path, "rb") as img:
+        fname = file if file.startswith("productimage_") else "productimage_" + file
         headers = {
-            'Content-Disposition': f'attachment; filename={"productimage_" + file}',
+            'Content-Disposition': f'attachment; filename={"productimage_" + fname}',
             'Content-Type': 'image/jpeg'
         }
 

@@ -6,3 +6,4 @@ result
 page_cache
 __pycache__
 woocommerce/credentials.env
+variations
