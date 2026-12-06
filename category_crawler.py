@@ -9,37 +9,21 @@ import shutil
 import sys
 from rich.progress import Progress, BarColumn, TextColumn
 from fake_useragent import UserAgent
-import traceback
 
-from helper import Category, request_image, Product
+
+from helper import Category, request_image, Product, WorkerGroup, Message, Frontend
 
 from rich.layout import Layout
 from rich.panel import Panel
 from rich.console import Console, Group
 from rich.live import Live
 
-from dataclasses import dataclass
-from enum import Enum
-from typing import Any
 
 from helper import selenium_request
 
 import re
 
 pid = None
-
-@dataclass
-class Message():
-    class Type(Enum):
-        END = 0
-        ERROR = 1
-        INFO = 2
-        MAKE_PROGRESS_BARS = 3
-        ADVANCE = 4
-        PRODUCT = 5
-
-    type: Type = None
-    contents: Any = None
     
 #=======================================================================================
 
@@ -49,7 +33,7 @@ def request_page(url: str, *, caching: bool = True) -> BeautifulSoup:
         if not os.path.isdir("page_cache"):
             os.makedirs("page_cache", exist_ok=True)
 
-        m = re.match("^.*/c/\d+/(([\w\-]+)/f/[\d_]+/)?([\w\-]+\.html)", url)
+        m = re.match(r"^.*/c/\d+/(([\w\-]+)/f/[\d_]+/)?([\w\-]+\.html)", url)
         filename = (m.group(2) + "-" if m.group(2) else "") + m.group(3)
     
     if not caching or not os.path.isfile(os.path.join("page_cache", filename)):
@@ -71,9 +55,7 @@ def request_page(url: str, *, caching: bool = True) -> BeautifulSoup:
         }
 
         try:
-            req = Request(url, headers=headers)
-            response = urlopen(req)
-            page = response.read()
+            page = selenium_request(url)
         except HTTPError as e:
             print(f"HTTP error occurred for page: {e.code}")
         except URLError as e:
@@ -82,13 +64,12 @@ def request_page(url: str, *, caching: bool = True) -> BeautifulSoup:
         #Cache the page
         if caching:
             with open(os.path.join("page_cache", filename), "w") as f:
-                f.write(page.decode(response.headers.get_content_charset()))
+                f.write(page)
     else:
         Console().print(f"* User, I remember you're, [red]{filename.upper()}S[/red]!")
 
         with open(os.path.join("page_cache", filename), "r") as f:
             page = f.read()
-
     
     return BeautifulSoup(page, 'html.parser')
 
@@ -128,7 +109,8 @@ def get_product_info(work):
         
         while True:
             try:
-                soup = selenium_request(prod.url, 'Chrome')
+                html = selenium_request(prod.url, 'Chrome')
+                soup = BeautifulSoup(html, "html.parser")
 
                 #Product unique identifier
                 prod.sku = soup.select_one("meta[itemprop='sku']")['content']
@@ -342,206 +324,150 @@ def work_function(product_index: int, work, full_path, message_queue: Queue, che
 
 #=============================================================================================================
 
-def request_category(category: Category, error = None):
+# This runs when we address each error of a given category individually
+# This only creates one worker, for ONE problematic product
+def create_error_recovery_workers(soup: BeautifulSoup, category: Category, error: dict):
+
+    # In the case of an error, some products were completed and some resulted in error
+    # Each product has a fixed null in the products.json file
+    # Completed products are written in products.json, while the remaining slots are null
+    if os.path.isfile(os.path.join(category.full_path, "products.json")):
+        with open(os.path.join(category.full_path, "products.json"), "r") as f:
+            products = json.load(f)
+    else:
+        products = [None]*5
+
+    processes: list[Process] = []
+    queues = [Queue()]
+
+    #Find which of the 5 products had the error
+    i = error['product_index']
+
+    #Get the problematic product for the page
+    w = soup.select("ol#sku-list > li")[i]
+
+    #Determine checkpoint
+    match error['error_type']:
+        case 'product': checkpoint = {'value': 0, 'start': 0}
+        case 'thumbnail':
+            product_json = products[i]
+            product_json['img_url'] = error['img_url']
+            product_json['slide_urls'] = error['slide_urls']
+            checkpoint = {'value': 1, 'product_json': products[i], 'start': 0}
+        case 'slide':
+            product_json = products[i]
+            product_json['img_url'] = None
+            product_json['slide_urls'] = [None]*error['start'] + error['slide_urls']
+            checkpoint = {'value': 2, 'start': error['start'], 'product_json': products[i]}
+
+    p = Process(target=work_function, args=(i, w.prettify(), category.full_path, queues[0], checkpoint))
+    p.start()
+    processes.append(p)
+
+    product_index_mapping = [error['product_index']]
+
+    print("Created error recovery process")
+
+    return WorkerGroup(
+        category=category,
+        processes=processes,
+        products=products,
+        product_index_mapping=product_index_mapping,
+        queues=queues
+    )
+
+#=============================================================================================================
+
+def create_normal_workers(soup: BeautifulSoup, category: Category):
+
+    #Under normal operation, we know all products are initially empty
+    products = [None]*5
+
+    processes: list[Process] = []
+    queues = [Queue() for _ in range(5)]
+
+    workload = soup.select("ol#sku-list > li")[:5]
+
+    for i, w in enumerate(workload):
+        p = Process(target=work_function, args=(i, w.prettify(), category.full_path, queues[i]))
+        p.start()
+        processes.append(p)
+
+    product_index_mapping = list(range(5))
+
+    print("Created workers")
+
+    return WorkerGroup(
+        category=category,
+        processes=processes,
+        products=products,
+        product_index_mapping=product_index_mapping,
+        queues=queues
+    )
+
+#=============================================================================================================
+
+def request_category(category: Category, error = None, *, parallel: bool = True, caching: bool = True):
 
     #Creating directories
     #--------------------------------------------------------------------------
-    full_path = os.path.join("result", category.path)
-    os.makedirs(full_path, exist_ok=True)
+    os.makedirs(category.full_path, exist_ok=True)
 
-    print(f"Created directory {full_path}...")
+    print(f"Created directory {category.full_path}...")
 
     #Requesting page
     #--------------------------------------------------------------------------
     print(f"Requesting page {category.url}...")
-    soup = request_page(category.url)
+    soup = request_page(category.url, caching=caching)
     print("Page retrieved successfully")
-
-    #Error recovery mode
-    #--------------------------------------------------------------------------
-    if error is not None:
-        if os.path.isfile(os.path.join(full_path, "products.json")):
-            with open(os.path.join(full_path, "products.json"), "r") as f:
-                products = json.load(f)
-        else:
-            products = [None]*5
-
-        processes: list[Process] = []
-        queues = [Queue()]
-        finished = [False]
-
-        i = error['product_index']
-        w = soup.select("ol#sku-list > li")[i]
-
-        #Determine checkpoint
-        match error['error_type']:
-            case 'product': checkpoint = {'value': 0, 'start': 0}
-            case 'thumbnail':
-                product_json = products[i]
-                product_json['img_url'] = error['img_url']
-                product_json['slide_urls'] = error['slide_urls']
-                checkpoint = {'value': 1, 'product_json': products[i], 'start': 0}
-            case 'slide':
-                product_json = products[i]
-                product_json['img_url'] = None
-                product_json['slide_urls'] = [None]*error['start'] + error['slide_urls']
-                checkpoint = {'value': 2, 'start': error['start'], 'product_json': products[i]}
-
-        p = Process(target=work_function, args=(i, w.prettify(), full_path, queues[0], checkpoint))
-        p.start()
-        processes.append(p)
-
-        product_index_mapping = [error['product_index']]
-
-        print("Created error recovery process")
 
     #Create workers
     #--------------------------------------------------------------------------
+    if error is not None:
+        workers = create_error_recovery_workers(soup, category, error)    
     else:
-        products = [None]*5
+        workers = create_normal_workers(soup, category)
 
-        processes: list[Process] = []
-        queues = [Queue() for _ in range(5)]
-        finished = [False]*5
+    nprocs = len(workers)
 
-        workload = soup.select("ol#sku-list > li")[:5]
-
-        for i, w in enumerate(workload):
-            p = Process(target=work_function, args=(i, w.prettify(), full_path, queues[i]))
-            p.start()
-            processes.append(p)
-
-        product_index_mapping = list(range(5))
-
-        print("Created workers")
-
-    nprocs = len(processes)
-
-    #Create layout
-    #--------------------------------------------------------------------------
-    panel_size = 8
-
-    layout = Layout()
-    console = Console()
-
-    layout.split_column(*[Layout(name=str(i), size=panel_size) for i in range(nprocs)])
-    layout_lines = [[] for _ in range(nprocs)]
-
-    def update_layout(i: int):
-        layout[str(i)].update(Panel("\n".join(layout_lines[i]),
-            title=f"Product {product_index_mapping[i]:02} of {category.path}{ ' (error recovery)' if error is not None else ''}",
-            title_align="left"
-        ))
-
+    # Frontend stuff
+    #-------------------------------------------------------------------------------
+    frontend = Frontend(nprocs)
+    def update_layout(i):
+        frontend.update_layout(
+            f"Product {workers.product_index_mapping[i]:02} of {category.path}{ ' (error recovery)' if error is not None else ''}",
+            i
+        )
     for i in range(nprocs):
         update_layout(i)
 
-    #--------------------------------------------------------------------------
-    def append_line(lines: str, i: int):
-
-        for line in lines.split("\n"):
-            if len(layout_lines[i]) == panel_size - 2:
-                layout_lines[i] = layout_lines[i][1:] + [line]
-            else:
-                layout_lines[i].append(line)
-    
-    #-------------------------------------------------------------------------------
-    errors = []
-
-    def message_handler(msg: Message, i: int):
-        try:
-            match msg.type:
-                case Message.Type.ERROR:
-                    append_line(msg.contents['msg'], i)
-
-                    error_state = {}
-                    error_state['product_index'] = product_index_mapping[i]
-                    error_state['message'] = msg.contents['msg']
-
-                    assert(isinstance(msg, Message))
-
-                    match msg.contents['type']:
-                        case 'product':
-                            error_state['error_type'] = 'product'
-                        case 'thumbnail':
-                            error_state['error_type'] = 'thumbnail' 
-                            error_state['img_url'] = msg.contents['data']['img_url']
-                            error_state['start'] = 0
-                            error_state['slide_urls'] = msg.contents['data']['slide_urls']
-                            products[product_index_mapping[i]] = msg.contents['data']['product']
-                        case 'slide':
-                            try:
-                                error_state['error_type'] = 'slide'
-                                error_state['start'] = msg.contents['data']['start']
-                                error_state['slide_urls'] = msg.contents['data']['slide_urls']
-                                products[product_index_mapping[i]] = msg.contents['data']['product']
-                            except:
-                                print(msg.contents)
-                        case 'unknown':
-                            error_state['error_type'] = 'product'
-
-                    errors.append(error_state)
-                    finished[i] = True
-
-                case Message.Type.ADVANCE:
-                    if msg.contents['first']:
-                        append_line(f"Downloaded image {msg.contents['cur']+1}/{msg.contents['max']}", i)
-                    else:
-                        layout_lines[i] = layout_lines[i][:-1]
-                        append_line(f"Downloaded image {msg.contents['cur']+1}/{msg.contents['max']}", i)
-                case Message.Type.END:
-                    append_line("Done", i)
-                    processes[i].join()
-                    finished[i] = True
-                    products[product_index_mapping[i]] = msg.contents
-                case Message.Type.PRODUCT:
-                    append_line(msg.contents['msg'], i)
-                case _:
-                    append_line(msg.contents, i)
-
-        except BaseException as e:
-            traceback.print_exc()
     #-------------------------------------------------------------------------------
 
     #Main loop
-    with Live(layout, console=console, refresh_per_second=10) as live:
-        while not all(finished):
+    with Live(frontend.layout, console=frontend.console, refresh_per_second=10) as live:
+        while not all(workers.finished):
             try:
                 for i in range(nprocs):
-                    if not queues[i].empty():
-                        msg = queues[i].get()
+                    if not workers.queues[i].empty():
+                        msg = workers.queues[i].get()
                         assert(isinstance(msg, Message))
-                        message_handler(msg, i)
+                        workers.message_handler(msg, i, frontend)
                         update_layout(i)
                 
             except KeyboardInterrupt:
                 for i in range(nprocs):
-                    if not finished[i]:
-                        msg = queues[i].get()
+                    if not workers.finished[i]:
+                        msg = workers.queues[i].get()
                         assert(isinstance(msg, Message))
-                        message_handler(msg, i)
+                        workers.message_handler(msg, i, frontend)
                         update_layout(i)
                 break
 
     #Once everything is done, write products and errors to files
     #--------------------------------------------------------------------------------------
 
-    #Remove the handled error from the error file
-    if error is not None:
-        with open(os.path.join(full_path, "errors.json"), "r") as f:
-            error_file = json.load(f)
-        
-        errors = error_file[1:] + errors
-
-        if len(errors) == 0:
-            os.remove(os.path.join(full_path, "errors.json"))
-
-    if len(errors) > 0:
-        with open(os.path.join(full_path, "errors.json"), "w") as f:
-            json.dump(errors, f, indent="\t", ensure_ascii=False)
-
-    with open(os.path.join(full_path, "products.json"), "w") as f:
-        json.dump(products, f, indent="\t", ensure_ascii=False)
+    workers.dump_errors(error)
+    workers.store_products()
 
 #==================================================================================================
 
