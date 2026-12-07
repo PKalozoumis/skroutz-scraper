@@ -1,4 +1,4 @@
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
 import json
@@ -24,6 +24,9 @@ from helper import selenium_request
 import re
 
 pid = None
+DEBUG_MODE = False
+
+console = Console()
     
 #=======================================================================================
 
@@ -38,7 +41,7 @@ def request_page(url: str, *, caching: bool = True) -> BeautifulSoup:
     
     if not caching or not os.path.isfile(os.path.join("page_cache", filename)):
 
-        print("* User, I remember nothing! Welcome to your first playthrough!")
+        console.print("\n* User, I remember nothing! Welcome to your first playthrough!\n")
 
         headers = {
             "User-Agent": UserAgent().random,
@@ -66,7 +69,7 @@ def request_page(url: str, *, caching: bool = True) -> BeautifulSoup:
             with open(os.path.join("page_cache", filename), "w") as f:
                 f.write(page)
     else:
-        Console().print(f"* User, I remember you're, [red]{filename.upper()}S[/red]!")
+        console.print(f"\n* User, I remember you're, [red]{filename.upper()}s[/red]!\n")
 
         with open(os.path.join("page_cache", filename), "r") as f:
             page = f.read()
@@ -75,7 +78,12 @@ def request_page(url: str, *, caching: bool = True) -> BeautifulSoup:
 
 #=========================================================================================
 
-def get_product_info(work):
+def debug(i: int, data: Tag):
+    os.makedirs("debug", exist_ok=True)
+    with open(f"debug/{i}.txt", "w") as f:
+        f.write(str(data))
+
+def get_product_info(work: Tag, product_index: int = None):
     try:
         prod = Product()
 
@@ -83,13 +91,24 @@ def get_product_info(work):
         #---------------------------------------------------------------------------
 
         list_item = BeautifulSoup(work, "html.parser")
-
+        #yield Message.end("I need to see your balls")
         item = list_item.find("a", class_="js-sku-link pic")
+
+        #debug(product_index, item)
+        
         card = list_item.find("div", class_="card-content")
         img_elem = item.find("img")
 
-        prod.name = card.select_one("h2 > a").text.strip()
+        if product_index == 4:
+            yield Message.info("kabuuris")
+
+        prod.name = card.select_one("a > h2").text.strip()
         prod.price = card.select_one("div[data-testid='normal-price-container'] > a").text.strip()
+
+
+        yield Message.info(prod.price)
+        yield Message.end()
+        return
 
         prod.url = "https://skroutz.gr" + item["href"]
 
@@ -158,7 +177,7 @@ def get_product_info(work):
                 prod.has_variations = soup.select_one("div.variations") is not None
 
                 #message_queue.put_nowait(Message(Message.Type.INFO, f"Created product with SKU {prod.sku}"))
-                yield Message(Message.Type.PRODUCT, {
+                yield Message.product({
                     'msg': f"Created product with SKU {prod.sku}",
                     'product': prod
                 })
@@ -167,14 +186,14 @@ def get_product_info(work):
                 raise KeyboardInterrupt
             except:
                 if attempts < max_attempts:
-                    yield Message(Message.Type.INFO, f"Retrying... ({attempts+1}/{max_attempts})")
+                    yield Message.info(f"Retrying... ({attempts+1}/{max_attempts})")
                     attempts += 1
                 else:
                     raise BaseException
-    except:
-        yield Message(Message.Type.ERROR, {
+    except Exception as e:
+        yield Message.error({
             'type': "product",
-            'msg': "Failed at product creation stage",
+            'msg': "Failed at product creation stage" if not DEBUG_MODE else str(e),
             'data': {}
         })
     '''
@@ -193,11 +212,11 @@ def get_product_info(work):
 
 def get_product_thumbnail(thumbnail_url: str, product_sku: str, img_folder_path: str):
     try:
-        yield Message(Message.Type.INFO, "Requesting thumbnail...")
+        yield Message.info("Requesting thumbnail...")
         request_image(thumbnail_url).save(os.path.join(img_folder_path, f"{product_sku}_thumbnail.jpg"), "JPEG")
 
     except:
-        yield Message(Message.Type.ERROR, {
+        yield Message.error({
             'type': "thumbnail",
             'msg': "Failed at thumbnail stage",
             'data': {}
@@ -221,10 +240,10 @@ def get_product_slides(slide_urls: list[str], product_sku: str, img_folder_path:
         first = True
         for j, slide in list(enumerate(slide_urls))[start:]:
             request_image(slide).save(os.path.join(img_folder_path, f"{product_sku}_slide_{j:02}.jpg"), "JPEG")
-            yield Message(Message.Type.ADVANCE, {'cur': j, 'max': len(slide_urls), 'first': first})
+            yield Message.advance({'cur': j, 'max': len(slide_urls), 'first': first})
             first = False
     except:
-        yield Message(Message.Type.ERROR,{
+        yield Message.error({
             'type': "slide",
             'msg': f"Failed at slide stage ({j}/{len(slide_urls)} downloaded)",
             'data': {'start': j}
@@ -243,12 +262,12 @@ def get_product_slides(slide_urls: list[str], product_sku: str, img_folder_path:
 
 #=========================================================================================
 
-def work_function(product_index: int, work, full_path, message_queue: Queue, checkpoint: dict = {'value': 0, 'start': 0, 'product_json': None}):
+def work_function(product_index: int, work: Tag, full_path, message_queue: Queue, checkpoint: dict = {'value': 0, 'start': 0, 'product_json': None}):
     try:
         if checkpoint['value'] == 0:
             #Product info
             #--------------------------------------------------------------------------------------------
-            for msg in get_product_info(work):
+            for msg in get_product_info(work, product_index):
                 if msg.type == Message.Type.PRODUCT:
                     message_queue.put_nowait(msg)
                     prod = msg.contents['product']
@@ -256,7 +275,10 @@ def work_function(product_index: int, work, full_path, message_queue: Queue, che
                     message_queue.put_nowait(msg)
                 elif msg.type == Message.Type.ERROR:
                     raise BaseException(msg)
-            
+                elif msg.type == Message.Type.END: #Debug
+                    message_queue.put_nowait(msg)
+                    return
+
             product_json = prod.to_json()
 
         if checkpoint['value'] <= 1:
@@ -309,14 +331,21 @@ def work_function(product_index: int, work, full_path, message_queue: Queue, che
         del product_json['img_url']
         del product_json['slide_urls']
 
-        message_queue.put_nowait(Message(Message.Type.END, product_json))
+        message_queue.put_nowait(Message.end(product_json))
     except BaseException as e:
         if e.args:
-            message_queue.put_nowait(e.args[0])
+            if isinstance(e.args[0], Message):
+                message_queue.put_nowait(e.args[0])
+            else:
+                message_queue.put_nowait(Message.error({
+                    'type': "unknown",
+                    'msg': e.args[0],
+                    'data': {}
+                }))
         else:
-            message_queue.put_nowait(Message(Message.Type.ERROR,{
+            message_queue.put_nowait(Message.error({
             'type': "unknown",
-            'msg': f"Unknown failure",
+            'msg': "Unknown failure",
             'data': {}
         }))
 
@@ -385,8 +414,8 @@ def create_normal_workers(soup: BeautifulSoup, category: Category):
 
     processes: list[Process] = []
     queues = [Queue() for _ in range(5)]
-
-    workload = soup.select("ol#sku-list > li")[:5]
+    
+    workload = soup.select("ol#sku-list > li.cf.card")[:5]
 
     for i, w in enumerate(workload):
         p = Process(target=work_function, args=(i, w.prettify(), category.full_path, queues[i]))
@@ -395,7 +424,7 @@ def create_normal_workers(soup: BeautifulSoup, category: Category):
 
     product_index_mapping = list(range(5))
 
-    print("Created workers")
+    console.print("\nCreated workers\n")
 
     return WorkerGroup(
         category=category,
@@ -407,19 +436,22 @@ def create_normal_workers(soup: BeautifulSoup, category: Category):
 
 #=============================================================================================================
 
-def request_category(category: Category, error = None, *, parallel: bool = True, caching: bool = True):
+def request_category(category: Category, error = None, *, parallel: bool = True, caching: bool = True, debug: bool = False):
+
+    global DEBUG_MODE
+    DEBUG_MODE = debug
 
     #Creating directories
     #--------------------------------------------------------------------------
     os.makedirs(category.full_path, exist_ok=True)
 
-    print(f"Created directory {category.full_path}...")
+    console.print(f"Created directory [cyan]{category.full_path}[/cyan]")
 
     #Requesting page
     #--------------------------------------------------------------------------
-    print(f"Requesting page {category.url}...")
+    console.print(f"Requesting page [cyan]{category.url}[/cyan]")
     soup = request_page(category.url, caching=caching)
-    print("Page retrieved successfully")
+    console.print("[green]Page retrieved successfully")
 
     #Create workers
     #--------------------------------------------------------------------------
@@ -448,23 +480,17 @@ def request_category(category: Category, error = None, *, parallel: bool = True,
         while not all(workers.finished):
             try:
                 for i in range(nprocs):
-                    if not workers.queues[i].empty():
-                        msg = workers.queues[i].get()
-                        assert(isinstance(msg, Message))
+                    if msg := workers.recv(i):
                         workers.message_handler(msg, i, frontend)
                         update_layout(i)
                 
             except KeyboardInterrupt:
                 for i in range(nprocs):
-                    if not workers.finished[i]:
-                        msg = workers.queues[i].get()
-                        assert(isinstance(msg, Message))
+                    if not workers.finished[i] and (msg := workers.recv(i)):
                         workers.message_handler(msg, i, frontend)
                         update_layout(i)
-                break
-
-    #Once everything is done, write products and errors to files
-    #--------------------------------------------------------------------------------------
+                #break
+                sys.exit()
 
     workers.dump_errors(error)
     workers.store_products()

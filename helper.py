@@ -98,6 +98,30 @@ class Message():
     type: Type = None
     contents: Any = None
 
+    @staticmethod
+    def info(contents=None):
+        return Message(Message.Type.INFO, str(contents))
+
+    @staticmethod
+    def end(contents=None):
+        return Message(Message.Type.END, contents)
+
+    @staticmethod
+    def error(contents=None):
+        return Message(Message.Type.ERROR, contents)
+
+    @staticmethod
+    def make_progress_bars(contents=None):
+        return Message(Message.Type.MAKE_PROGRESS_BARS, contents)
+
+    @staticmethod
+    def advance(contents=None):
+        return Message(Message.Type.ADVANCE, contents)
+
+    @staticmethod
+    def product(contents=None):
+        return Message(Message.Type.PRODUCT, contents)
+
 #=======================================================================================
 
 class Product():
@@ -172,6 +196,11 @@ class WorkerGroup():
     def __len__(self) -> int:
         return len(self.processes)
 
+    def recv(self, i: int) -> Message:
+        if not self.queues[i].empty():
+            msg =  self.queues[i].get()
+            #assert(isinstance(msg, Message))
+            return msg
     #----------------------------------------------------------------
 
     def dump_errors(self, error):
@@ -198,6 +227,8 @@ class WorkerGroup():
     #----------------------------------------------------------------
 
     def message_handler(self, msg: Message, i: int, frontend: Frontend = None):
+        assert isinstance(msg, Message), f"Expected Message, got {type(msg)}: {msg!r}"
+        #print(msg)
         try:
             match msg.type:
                 case Message.Type.ERROR:
@@ -207,7 +238,7 @@ class WorkerGroup():
                     error_state['product_index'] = self.product_index_mapping[i]
                     error_state['message'] = msg.contents['msg']
 
-                    assert(isinstance(msg, Message))
+                    
 
                     match msg.contents['type']:
                         case 'product':

@@ -4,8 +4,11 @@ import os
 import shutil
 import argparse
 import sys
-
+from rich.console import Console
 from helper import Category
+from rich.rule import Rule
+
+console = Console()
 
 class Failure():
     def __init__(self, failed_category_index: int, fail_mask: list[int]):
@@ -52,17 +55,23 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("-s", "--serial", help="Use serial execution", action="store_true", default=False)
     parser.add_argument("-n", "--no-cache", help="Do not use page caching", action="store_true", default=False)
-    parser.add_argument("-c", "--clear", help="Delete cached pages and downloaded data", action="store_true", default=False)
+    parser.add_argument("-c", "--clear", nargs="?", const="all", choices=["cache", "data", "all"], help="Delete cached pages and/or downloaded data. Defaults to all", action="store", default=None)
+    parser.add_argument("--debug", action="store_true", default=False)
     args = parser.parse_args()
 
-    if args.clear:
+    if args.clear == "data" or args.clear == "all":
+        console.print("[cyan]Clearing data...[/cyan]")
         shutil.rmtree("result", ignore_errors=True)
+    if args.clear == "cache" or args.clear == "all":
+        console.print("[cyan]Clearing cache...[/cyan]")
         shutil.rmtree("page_cache", ignore_errors=True)
 
+    console.print("")
 
     request_args = {
         'parallel': not args.serial,
-        'caching': not args.no_cache
+        'caching': not args.no_cache,
+        'debug': args.debug
     }
     
     with open("categories.json", "r") as f:
@@ -74,24 +83,20 @@ if __name__ == "__main__":
         errpath = os.path.join("result", category['path'], "errors.json")
         errors = check_for_errors(errpath)
 
-        #If all failed at the first stage, then might as well run the scraper like normal
-        if len(errors) == 5 and all(x['error_type'] == 'product' for x in errors):
-            os.remove(errpath)
-            print(f"Parsing category {category['path']}\n" + "="*50)
+        if len(errors) == 0 or (len(errors) == 5 and all(x['error_type'] == 'product' for x in errors)):
+            if os.path.exists(errpath): os.remove(errpath)
+            console.print(f"[green]Parsing category {category['path']}")
+            console.print(Rule(style="green"))
             request_category(cat, **request_args)
 
         # Address each error individually
         # An error refers to a specific product of this category
         elif len(errors) > 0:
-            print(f"Error recovery for category {category['path']}\n" + "="*50)
+            console.print(f"[yellow]Error recovery for category {category['path']}")
+            console.print(Rule(style="yellow"))
             for error in errors:
                 request_category(cat, error, **request_args)
 
         #Check if category has already been parsed, then skip it
         elif os.path.isfile(os.path.join("result", category['path'], "products.json")):
-            print(f"Skipping category {category['path']}")
-
-        #Golden path
-        else:
-            print(f"Parsing category {category['path']}\n" + "="*50)
-            request_category(cat, **request_args)
+            print(f"[yellow]Skipping category {category['path']}")
