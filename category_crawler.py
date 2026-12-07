@@ -30,46 +30,46 @@ console = Console()
     
 #=======================================================================================
 
-def request_page(url: str, *, caching: bool = True) -> BeautifulSoup:
+def request_page(url: str, *, caching: bool = True, headless: bool = True, handle_errors: bool = True) -> BeautifulSoup:
 
     if caching:
         if not os.path.isdir("page_cache"):
             os.makedirs("page_cache", exist_ok=True)
 
-        m = re.match(r"^.*/c/\d+/(([\w\-]+)/f/[\d_]+/)?([\w\-]+\.html)", url)
-        filename = (m.group(2) + "-" if m.group(2) else "") + m.group(3)
-    
+        m = re.match(r"^.*/(c|s)/\d+/(([\w\-]+)/f/[\d_]+/)?([\w\-]+\.html)", url)
+        filename = (m.group(3) + "-" if m.group(3) else "") + m.group(4)
+
+
+    # There is no cached copy
+    #-------------------------------------------
     if not caching or not os.path.isfile(os.path.join("page_cache", filename)):
 
-        console.print("\n* User, I remember nothing! Welcome to your first playthrough!\n")
-
-        headers = {
-            "User-Agent": UserAgent().random,
-            'Accept': 'text/html; charset=utf-8',
-            'Sec-Ch-Ua': 'Brave";v="135", "Not-A.Brand";v="8", "Chromium";v="135',
-            'Sec-Ch-Ua-Phone': '?0',
-            'Sec-Ch-Ua-Platform': 'Windows',
-            'Sec-Fetch-Dest': 'document',
-            'Sec-Fetch-Mode': 'navigate',
-            'Sec-Fetch-Site': 'none',
-            'Sec-Fetch-User': '?1',
-            'Sec-Gpc': '1',
-            'Upgrade-Insecure-Requests': '1'
-        }
+        if handle_errors:
+            console.print("\n* User, I remember nothing! Welcome to your first playthrough!\n")
 
         try:
-            page = selenium_request(url)
+            page = selenium_request(url, headless=headless)
         except HTTPError as e:
-            print(f"HTTP error occurred for page: {e.code}")
+            if handle_errors:
+                print(f"HTTP error occurred for page: {e.code}")
+            else:
+                raise e
         except URLError as e:
-            print(f"URL error occurred for page: {e.reason}")
+            if handle_errors:
+                print(f"URL error occurred for page: {e.reason}")
+            else:
+                raise e
 
         #Cache the page
         if caching:
             with open(os.path.join("page_cache", filename), "w") as f:
                 f.write(page)
-    else:
-        console.print(f"\n* User, I remember you're, [red]{filename.upper()}s[/red]!\n")
+    
+    #Retrieved cached copy
+    #-------------------------------------------
+    else: 
+        if handle_errors:
+            console.print(f"\n* User, I remember you're, [red]{filename.upper()}s[/red]!\n")
 
         with open(os.path.join("page_cache", filename), "r") as f:
             page = f.read()
@@ -83,7 +83,7 @@ def debug(i: int, data: Tag):
     with open(f"debug/{i}.txt", "w") as f:
         f.write(str(data))
 
-def get_product_info(work: Tag, product_index: int = None):
+def get_product_info(work: Tag, product_index: int = None, *, max_attempts: int = 5, headless: bool = True):
     try:
         prod = Product()
 
@@ -99,44 +99,50 @@ def get_product_info(work: Tag, product_index: int = None):
         card = list_item.find("div", class_="card-content")
         img_elem = item.find("img")
 
-        if product_index == 4:
-            yield Message.info("kabuuris")
-
         prod.name = card.select_one("a > h2").text.strip()
         prod.price = card.select_one("div[data-testid='normal-price-container'] > a").text.strip()
 
-
-        yield Message.info(prod.price)
-        yield Message.end()
-        return
-
         prod.url = "https://skroutz.gr" + item["href"]
 
+        #Thumbnail URL
         if not img_elem.attrs.get("loading", None) == "lazy":
             prod.img_url = img_elem["src"]
+
+            '''
             prod.img = request_image(prod.img_url)
 
             if prod.img:
+                yield Message.info("dista img")
                 prod.img.save(f"image.jpg", "jpeg")
+            else:
+                yield Message.info("kabuuris img")
+            '''
         else:
             prod.img_url = None
 
         #Click the URL to get more information about the product
         #---------------------------------------------------------------------------
         attempts = 1
-        max_attempts = 5
         
         while True:
             try:
-                html = selenium_request(prod.url, 'Chrome')
-                soup = BeautifulSoup(html, "html.parser")
+                soup = request_page(prod.url, headless=headless, handle_errors=False)
+                #soup = BeautifulSoup(html, "html.parser")
 
                 #Product unique identifier
-                prod.sku = soup.select_one("meta[itemprop='sku']")['content']
+                #prod.sku = soup.select_one("meta[itemprop='sku']")
+                prod.sku = soup.select_one("h1.page-title > small.sku-code")
+                prod.sku = re.search(r"[A-Z\d]+", prod.sku.get_text().strip()).group()
 
                 #Get URLs for the product's slides
                 slides = soup.select("div[class='slide']") # This ensures that we only select the non-customer slides
-                prod.slide_urls = ["https:" + slide.img['src'] for slide in slides]
+
+                prod.slide_urls = []
+                for slide in slides:
+                    url = slide.img['src']
+                    if not url.startswith("https:"):
+                        url = "https:" + url
+                    prod.slide_urls.append(url)
 
                 #Product attributes
                 # (body > div[data-hypernova-key='SkuPage'] > main.scrollable > div.specs-container > div.specs-container div.specs-details)
@@ -184,12 +190,17 @@ def get_product_info(work: Tag, product_index: int = None):
                 break
             except KeyboardInterrupt:
                 raise KeyboardInterrupt
-            except:
+            except BaseException as e:
+                if DEBUG_MODE:
+                    yield Message.info(e)
+                    yield Message.end()
+                    return
+
                 if attempts < max_attempts:
                     yield Message.info(f"Retrying... ({attempts+1}/{max_attempts})")
                     attempts += 1
                 else:
-                    raise BaseException
+                    raise e
     except Exception as e:
         yield Message.error({
             'type': "product",
@@ -239,7 +250,9 @@ def get_product_slides(slide_urls: list[str], product_sku: str, img_folder_path:
     try:
         first = True
         for j, slide in list(enumerate(slide_urls))[start:]:
-            request_image(slide).save(os.path.join(img_folder_path, f"{product_sku}_slide_{j:02}.jpg"), "JPEG")
+            slide_path = os.path.join(img_folder_path, f"{product_sku}_slide_{j:02}.jpg")
+            if not os.path.exists(slide_path):
+                request_image(slide).save(slide_path, "JPEG")
             yield Message.advance({'cur': j, 'max': len(slide_urls), 'first': first})
             first = False
     except:
@@ -262,12 +275,15 @@ def get_product_slides(slide_urls: list[str], product_sku: str, img_folder_path:
 
 #=========================================================================================
 
-def work_function(product_index: int, work: Tag, full_path, message_queue: Queue, checkpoint: dict = {'value': 0, 'start': 0, 'product_json': None}):
+def work_function(product_index: int, work: Tag, full_path, message_queue: Queue, checkpoint: dict = {'value': 0, 'start': 0, 'product_json': None},
+                  *, max_attempts: int = 5, headless: bool = True):
     try:
         if checkpoint['value'] == 0:
             #Product info
             #--------------------------------------------------------------------------------------------
-            for msg in get_product_info(work, product_index):
+            prod = None
+
+            for msg in get_product_info(work, product_index, max_attempts=max_attempts, headless=headless):
                 if msg.type == Message.Type.PRODUCT:
                     message_queue.put_nowait(msg)
                     prod = msg.contents['product']
@@ -279,6 +295,8 @@ def work_function(product_index: int, work: Tag, full_path, message_queue: Queue
                     message_queue.put_nowait(msg)
                     return
 
+            if not prod:
+                raise BaseException("But, there was no product. Did you forget to return a message of type PRODUCT?")
             product_json = prod.to_json()
 
         if checkpoint['value'] <= 1:
@@ -355,7 +373,8 @@ def work_function(product_index: int, work: Tag, full_path, message_queue: Queue
 
 # This runs when we address each error of a given category individually
 # This only creates one worker, for ONE problematic product
-def create_error_recovery_workers(soup: BeautifulSoup, category: Category, error: dict):
+def create_error_recovery_workers(soup: BeautifulSoup, category: Category, error: dict,
+                                  *, max_attempts=5, headless: bool = True):
 
     # In the case of an error, some products were completed and some resulted in error
     # Each product has a fixed null in the products.json file
@@ -389,7 +408,13 @@ def create_error_recovery_workers(soup: BeautifulSoup, category: Category, error
             product_json['slide_urls'] = [None]*error['start'] + error['slide_urls']
             checkpoint = {'value': 2, 'start': error['start'], 'product_json': products[i]}
 
-    p = Process(target=work_function, args=(i, w.prettify(), category.full_path, queues[0], checkpoint))
+    p = Process(target=work_function,
+                args=(i, w.prettify(), category.full_path, queues[0], checkpoint),
+                kwargs={
+                    'max_attempts': max_attempts,
+                    'headless': headless
+                }
+    )
     p.start()
     processes.append(p)
 
@@ -407,7 +432,8 @@ def create_error_recovery_workers(soup: BeautifulSoup, category: Category, error
 
 #=============================================================================================================
 
-def create_normal_workers(soup: BeautifulSoup, category: Category):
+def create_normal_workers(soup: BeautifulSoup, category: Category,
+                          *, max_attempts: int = 5, headless: bool = True):
 
     #Under normal operation, we know all products are initially empty
     products = [None]*5
@@ -418,7 +444,13 @@ def create_normal_workers(soup: BeautifulSoup, category: Category):
     workload = soup.select("ol#sku-list > li.cf.card")[:5]
 
     for i, w in enumerate(workload):
-        p = Process(target=work_function, args=(i, w.prettify(), category.full_path, queues[i]))
+        p = Process(target=work_function,
+                    args=(i, w.prettify(), category.full_path, queues[i]),
+                    kwargs={
+                        'max_attempts': max_attempts,
+                        'headless': headless
+                    }
+        )
         p.start()
         processes.append(p)
 
@@ -436,7 +468,8 @@ def create_normal_workers(soup: BeautifulSoup, category: Category):
 
 #=============================================================================================================
 
-def request_category(category: Category, error = None, *, parallel: bool = True, caching: bool = True, debug: bool = False):
+def request_category(category: Category, error = None,
+                     *, caching: bool = True, debug: bool = False, max_attempts: int = 5, headless: bool = True):
 
     global DEBUG_MODE
     DEBUG_MODE = debug
@@ -450,15 +483,15 @@ def request_category(category: Category, error = None, *, parallel: bool = True,
     #Requesting page
     #--------------------------------------------------------------------------
     console.print(f"Requesting page [cyan]{category.url}[/cyan]")
-    soup = request_page(category.url, caching=caching)
+    soup = request_page(category.url, caching=caching, headless=headless)
     console.print("[green]Page retrieved successfully")
 
     #Create workers
     #--------------------------------------------------------------------------
     if error is not None:
-        workers = create_error_recovery_workers(soup, category, error)    
+        workers = create_error_recovery_workers(soup, category, error, max_attempts=max_attempts, headless=headless)    
     else:
-        workers = create_normal_workers(soup, category)
+        workers = create_normal_workers(soup, category, max_attempts=max_attempts, headless=headless)
 
     nprocs = len(workers)
 
@@ -491,6 +524,10 @@ def request_category(category: Category, error = None, *, parallel: bool = True,
                         update_layout(i)
                 #break
                 sys.exit()
+
+    #for _ in range(9):
+    #    print("\033[2K\033[1A", end="")
+    #print("\033[2K", end="")
 
     workers.dump_errors(error)
     workers.store_products()

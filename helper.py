@@ -30,21 +30,23 @@ from rich.layout import Layout
 from rich.panel import Panel
 from rich.console import Console, Group
 
-def selenium_request(url: str, browser: str = 'Chrome'):
+def selenium_request(url: str, browser: str = 'Chrome', *, headless: bool = True):
 
     #Removes sponsored part
     url = urlunparse(urlparse(url)._replace(query=''))
 
     if browser == 'Firefox':
         options = selenium.webdriver.firefox.options.Options()
-        #options.add_argument('--headless')
+        if headless:
+            options.add_argument('--headless')
         options.set_preference("general.useragent.override", UserAgent().random)
         driver = webdriver.Firefox(options=options)
         driver.set_window_size(1, 1)
 
     elif browser == 'Chrome':
         options = selenium.webdriver.chrome.options.Options()
-        #options.add_argument('--headless')
+        if headless:
+            options.add_argument('--headless')
         options.add_argument(f"window-size=1,1")
         options.add_argument(f"user-agent={UserAgent().random}")
         driver = webdriver.Chrome(options=options)
@@ -175,7 +177,7 @@ class Frontend():
 
     def append_line(self, lines: str, i: int):
         for line in lines.split("\n"):
-            if len(self.layout_lines[i]) == self.panel_size - 2:
+            if len(self.layout_lines[i]) == self.panel_size - 3:
                 self.layout_lines[i] = self.layout_lines[i][1:] + [line]
             else:
                 self.layout_lines[i].append(line)

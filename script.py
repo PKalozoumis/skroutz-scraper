@@ -53,10 +53,12 @@ def check_for_errors(errpath):
 if __name__ == "__main__":
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("-s", "--serial", help="Use serial execution", action="store_true", default=False)
+    #parser.add_argument("-s", "--serial", help="Use serial execution", action="store_true", default=False)
     parser.add_argument("-n", "--no-cache", help="Do not use page caching", action="store_true", default=False)
     parser.add_argument("-c", "--clear", nargs="?", const="all", choices=["cache", "data", "all"], help="Delete cached pages and/or downloaded data. Defaults to all", action="store", default=None)
     parser.add_argument("--debug", action="store_true", default=False)
+    parser.add_argument("-a", "--attempts", help="Number of max attempts when requesting product pages", action="store", type=int, default=5)
+    parser.add_argument("--head", help="Disable headless mode", action="store_true", default=False)
     args = parser.parse_args()
 
     if args.clear == "data" or args.clear == "all":
@@ -69,9 +71,11 @@ if __name__ == "__main__":
     console.print("")
 
     request_args = {
-        'parallel': not args.serial,
+        #'parallel': not args.serial,
         'caching': not args.no_cache,
-        'debug': args.debug
+        'debug': args.debug,
+        'max_attempts': args.attempts,
+        'headless': not args.head
     }
     
     with open("categories.json", "r") as f:

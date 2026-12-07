@@ -2,5 +2,89 @@
     {
         "path": "football/balls",
         "url": "https://www.skroutz.gr/c/2772/mpales-podosfairou.html"
-    }
+    },
+    {
+        "path": "football/gloves",
+        "url": "https://www.skroutz.gr/c/2773/gantia-termatofylaka.html"
+    },
+    {
+        "path": "football/shinguards",
+        "url": "https://www.skroutz.gr/c/2774/epikalamides-podosfairou.html"
+    },
+    {
+        "path": "football/socks",
+        "url": "https://www.skroutz.gr/c/935/athlitikes-kaltses/f/711129/podosfairo.html"
+    },
+    {
+        "path": "football/shoes",
+        "url": "https://www.skroutz.gr/c/2967/podosfairika-papoutsia.html"
+    },
+    {
+        "path": "football/shirts",
+        "url": "https://www.skroutz.gr/c/1068/teamclothes/f/841564_856480/podosfairo-faneles.html"
+    },
+    {
+        "path": "football/shorts",
+        "url": "https://www.skroutz.gr/c/1068/teamclothes/f/841564_856478/podosfairo-sorts.html"
+    },
+    
+
+
+
+    {
+        "path": "basketball/balls",
+        "url": "https://www.skroutz.gr/c/2770/mpales-mpasket.html"
+    },
+    {
+        "path": "basketball/socks",
+        "url": "https://www.skroutz.gr/c/935/athlitikes-kaltses/f/711128/mpasket.html"
+    },
+    {
+        "path": "basketball/shoes",
+        "url": "https://www.skroutz.gr/c/4616/basketika-papoutsia.html"
+    },
+    {
+        "path": "basketball/shirts",
+        "url": "https://www.skroutz.gr/c/1068/teamclothes/f/841563_856480/mpasket-faneles.html"
+    },
+    {
+        "path": "basketball/shorts",
+        "url": "https://www.skroutz.gr/c/1068/teamclothes/f/841563_856478/mpasket-sorts.html"
+    },
+
+
+
+    {
+        "path": "fitness/weights",
+        "url": "https://www.skroutz.gr/c/1821/varakia/f/523970/set-varakia.html"
+    },
+    {
+        "path": "fitness/mats",
+        "url": "https://www.skroutz.gr/c/1328/gym_matress.html"
+    },
+    {
+        "path": "fitness/shoes",
+        "url": "https://www.skroutz.gr/c/379/athlitika-ypodhmata.html"
+    },
+    {
+        "path": "fitness/sweatshirts",
+        "url": "https://www.skroutz.gr/c/2560/andrika-fouter.html"
+    },
+    {
+        "path": "fitness/tracksuits",
+        "url": "https://www.skroutz.gr/c/3282/andrikes-formes/f/926839/set.html"
+    },
+
+    {
+        "path": "tennis/balls",
+        "url": "https://www.skroutz.gr/c/3368/mpalakia-tennis.html"
+    },
+    {
+        "path": "tennis/shoes",
+        "url": "https://www.skroutz.gr/c/4565/papoutsia-tenis.html"
+    },
+    {
+        "path": "tennis/rackets",
+        "url": "https://www.skroutz.gr/c/3367/raketes-tennis.html"
+    }    
 ]
