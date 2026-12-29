@@ -9,6 +9,7 @@ import shutil
 import sys
 from rich.progress import Progress, BarColumn, TextColumn
 from fake_useragent import UserAgent
+import random
 
 
 from helper import Category, request_image, Product, WorkerGroup, Message, Frontend
@@ -74,7 +75,7 @@ def request_page(url: str, *, caching: bool = True, headless: bool = True, handl
         with open(os.path.join("page_cache", filename), "r") as f:
             page = f.read()
     
-    return BeautifulSoup(page, 'html.parser')
+    return BeautifulSoup(page, 'html.parser'), filename
 
 #=========================================================================================
 
@@ -93,7 +94,7 @@ def get_product_info(work: Tag, product_index: int = None, *, max_attempts: int 
         list_item = BeautifulSoup(work, "html.parser")
         #yield Message.end("I need to see your balls")
         item = list_item.find("a", class_="js-sku-link pic")
-
+        
         #debug(product_index, item)
         
         card = list_item.find("div", class_="card-content")
@@ -126,13 +127,29 @@ def get_product_info(work: Tag, product_index: int = None, *, max_attempts: int 
         
         while True:
             try:
-                soup = request_page(prod.url, headless=headless, handle_errors=False)
+                soup, filename = request_page(prod.url, headless=headless, handle_errors=False)
+                if attempts == 1:
+                    char_limit = 28
+                    yield Message.page(f"{filename[:char_limit]}" + ("..." if len(filename) > char_limit else ""))
                 #soup = BeautifulSoup(html, "html.parser")
+                #yield Message.info(soup)
 
                 #Product unique identifier
-                #prod.sku = soup.select_one("meta[itemprop='sku']")
-                prod.sku = soup.select_one("h1.page-title > small.sku-code")
-                prod.sku = re.search(r"[A-Z\d]+", prod.sku.get_text().strip()).group()
+                #-------------------------------------------------------------------
+                #Old method from 2025
+                prod.sku = soup.select_one("meta[itemprop='sku']")
+                if prod.sku is None:
+                    #Current method
+                    sku_element = soup.select_one("h1.page-title > small.sku-code")
+                    if sku_element:
+                        prod.sku = re.search(r"[A-Z\d]+", sku_element.get_text().strip()).group()
+                if prod.sku is None:
+                    #Alt method
+                    product_schema = soup.select_one("script#product-schema")
+                    if product_schema:
+                        prod.sku = re.search(r"\"sku\":\"([A-Z\d]+)", product_schema.text).group(1)
+                #if prod.sku is None:
+                #    prod.sku = f"uuuhhh uuhh {random.randint()}" 
 
                 #Get URLs for the product's slides
                 slides = soup.select("div[class='slide']") # This ensures that we only select the non-customer slides
@@ -189,10 +206,11 @@ def get_product_info(work: Tag, product_index: int = None, *, max_attempts: int 
                 })
                 break
             except KeyboardInterrupt:
-                raise KeyboardInterrupt
+                yield Message.error("Keyboard interruupt")
+                yield Message.end()
             except BaseException as e:
                 if DEBUG_MODE:
-                    yield Message.info(e)
+                    yield Message.error({'msg': str(e), 'type': 'unknown'})
                     yield Message.end()
                     return
 
@@ -249,11 +267,17 @@ def get_product_thumbnail(thumbnail_url: str, product_sku: str, img_folder_path:
 def get_product_slides(slide_urls: list[str], product_sku: str, img_folder_path: str, start: int = 0):
     try:
         first = True
+        used_cache = []
         for j, slide in list(enumerate(slide_urls))[start:]:
             slide_path = os.path.join(img_folder_path, f"{product_sku}_slide_{j:02}.jpg")
+            
             if not os.path.exists(slide_path):
                 request_image(slide).save(slide_path, "JPEG")
-            yield Message.advance({'cur': j, 'max': len(slide_urls), 'first': first})
+                used_cache.append(False)
+            else:
+                used_cache.append(True)
+
+            yield Message.advance({'cur': j, 'max': len(slide_urls), 'first': first, 'used_cache': used_cache})
             first = False
     except:
         yield Message.error({
@@ -291,6 +315,8 @@ def work_function(product_index: int, work: Tag, full_path, message_queue: Queue
                     message_queue.put_nowait(msg)
                 elif msg.type == Message.Type.ERROR:
                     raise BaseException(msg)
+                elif msg.type == Message.Type.PAGE:
+                    message_queue.put_nowait(msg)
                 elif msg.type == Message.Type.END: #Debug
                     message_queue.put_nowait(msg)
                     return
@@ -420,7 +446,7 @@ def create_error_recovery_workers(soup: BeautifulSoup, category: Category, error
 
     product_index_mapping = [error['product_index']]
 
-    print("Created error recovery process")
+    print("\nCreated error recovery process\n")
 
     return WorkerGroup(
         category=category,
@@ -483,8 +509,8 @@ def request_category(category: Category, error = None,
     #Requesting page
     #--------------------------------------------------------------------------
     console.print(f"Requesting page [cyan]{category.url}[/cyan]")
-    soup = request_page(category.url, caching=caching, headless=headless)
-    console.print("[green]Page retrieved successfully")
+    soup, _ = request_page(category.url, caching=caching, headless=headless)
+    console.print(f"[green]Page retrieved successfully")
 
     #Create workers
     #--------------------------------------------------------------------------
@@ -499,8 +525,9 @@ def request_category(category: Category, error = None,
     #-------------------------------------------------------------------------------
     frontend = Frontend(nprocs)
     def update_layout(i):
+        page_filename = frontend.page_filenames[i]
         frontend.update_layout(
-            f"Product {workers.product_index_mapping[i]:02} of {category.path}{ ' (error recovery)' if error is not None else ''}",
+            f"Product {workers.product_index_mapping[i]:02} of {category.path}{f' ({page_filename})' if page_filename else ''}{' (error recovery)' if error is not None else ''}",
             i
         )
     for i in range(nprocs):
@@ -531,39 +558,6 @@ def request_category(category: Category, error = None,
 
     workers.dump_errors(error)
     workers.store_products()
-
-#==================================================================================================
-
-def error_recovery(category: Category):
-    pass
-    '''
-    try:
-        full_path = os.path.join("result", category.path)
-
-        print(f"Requesting page {category.url}...")
-        soup = request_page(category.url)
-        print("Page retrieved successfully")
-
-        workload = soup.select("ol#sku-list > li")[:5]
-
-        with open(os.path.join(full_path, "errors.json"), "r") as f:
-            errors = json.load(f)
-
-        products_file = open(os.path.join(full_path, "products.json", "rw"))
-        products = products_file.read()
-
-        for error in errors:
-            i = error['product_index']
-            w = workload[i]
-            queue = Queue()
-            p = Process(target=work_function, args=(i, w.prettify(), full_path, queue))
-            p.start()     
-
-        json.dump(products, products_file)
-        products_file.close()
-    except:
-        pass
-    '''
 
 #==================================================================================================
 

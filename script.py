@@ -1,4 +1,4 @@
-from category_crawler import request_category, error_recovery
+from category_crawler import request_category
 import json
 import os
 import shutil
@@ -7,6 +7,7 @@ import sys
 from rich.console import Console
 from helper import Category
 from rich.rule import Rule
+from rich.prompt import Confirm
 
 console = Console()
 
@@ -62,9 +63,15 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if args.clear == "data" or args.clear == "all":
+        if not Confirm.ask("\nWARNING: [yellow]Are you sure you want to [red]delete[/red] your data?", default=False):
+            console.print("\n[yellow]Aborted.[/yellow]")
+            raise SystemExit(0)
         console.print("[cyan]Clearing data...[/cyan]")
         shutil.rmtree("result", ignore_errors=True)
     if args.clear == "cache" or args.clear == "all":
+        if not Confirm.ask("\nWARNING: [yellow]Are you sure you want to [red]delete[/red] the page cache?", default=False):
+                console.print("\n[yellow]Aborted.[/yellow]")
+                raise SystemExit(0)
         console.print("[cyan]Clearing cache...[/cyan]")
         shutil.rmtree("page_cache", ignore_errors=True)
 
