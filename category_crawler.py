@@ -1,28 +1,21 @@
-from bs4 import BeautifulSoup, Tag
-from urllib.request import Request, urlopen
-from urllib.error import URLError, HTTPError
-import json
-from multiprocessing import Pool, Queue, Process, Value
-import argparse
+import re
 import os
 import shutil
 import sys
-from rich.progress import Progress, BarColumn, TextColumn
-from fake_useragent import UserAgent
-import random
+import json
+import argparse
 
+from multiprocessing import Pool, Queue, Process, Value
+from urllib.error import URLError, HTTPError
 
-from helper import Category, request_image, Product, WorkerGroup, Message, Frontend
+from bs4 import BeautifulSoup, Tag
 
-from rich.layout import Layout
-from rich.panel import Panel
-from rich.console import Console, Group
+from rich.console import Console
 from rich.live import Live
 
+from helper import Category, request_image, Product, WorkerGroup, Message, Frontend, selenium_request
+from product_selectors import Selector
 
-from helper import selenium_request
-
-import re
 
 pid = None
 DEBUG_MODE = False
@@ -39,6 +32,8 @@ def request_page(url: str, *, caching: bool = True, headless: bool = True, handl
 
         m = re.match(r"^.*/(c|s)/\d+/(([\w\-]+)/f/[\d_]+/)?([\w\-]+\.html)", url)
         filename = (m.group(3) + "-" if m.group(3) else "") + m.group(4)
+    else:
+        filename = None
 
 
     # There is no cached copy
@@ -90,9 +85,7 @@ def get_product_info(work: Tag, product_index: int = None, *, max_attempts: int 
 
         #Extract name, price, thumbnail, URL from the initial page with all the products
         #---------------------------------------------------------------------------
-
         list_item = BeautifulSoup(work, "html.parser")
-        #yield Message.end("I need to see your balls")
         item = list_item.find("a", class_="js-sku-link pic")
         
         #debug(product_index, item)
@@ -108,16 +101,6 @@ def get_product_info(work: Tag, product_index: int = None, *, max_attempts: int 
         #Thumbnail URL
         if not img_elem.attrs.get("loading", None) == "lazy":
             prod.img_url = img_elem["src"]
-
-            '''
-            prod.img = request_image(prod.img_url)
-
-            if prod.img:
-                yield Message.info("dista img")
-                prod.img.save(f"image.jpg", "jpeg")
-            else:
-                yield Message.info("kabuuris img")
-            '''
         else:
             prod.img_url = None
 
@@ -128,31 +111,22 @@ def get_product_info(work: Tag, product_index: int = None, *, max_attempts: int 
         while True:
             try:
                 soup, filename = request_page(prod.url, headless=headless, handle_errors=False)
-                if attempts == 1:
+                product_selector = Selector(soup)
+
+                #Only once, update the product panel to show the product's filename
+                if DEBUG_MODE and attempts == 1:
                     char_limit = 28
                     yield Message.page(f"{filename[:char_limit]}" + ("..." if len(filename) > char_limit else ""))
-                #soup = BeautifulSoup(html, "html.parser")
-                #yield Message.info(soup)
 
-                #Product unique identifier
-                #-------------------------------------------------------------------
-                #Old method from 2025
-                prod.sku = soup.select_one("meta[itemprop='sku']")
-                if prod.sku is None:
-                    #Current method
-                    sku_element = soup.select_one("h1.page-title > small.sku-code")
-                    if sku_element:
-                        prod.sku = re.search(r"[A-Z\d]+", sku_element.get_text().strip()).group()
-                if prod.sku is None:
-                    #Alt method
-                    product_schema = soup.select_one("script#product-schema")
-                    if product_schema:
-                        prod.sku = re.search(r"\"sku\":\"([A-Z\d]+)", product_schema.text).group(1)
-                #if prod.sku is None:
-                #    prod.sku = f"uuuhhh uuhh {random.randint()}" 
+                #Get various basic properties
+                #-------------------------------------------------------
+                prod.sku = product_selector.sku()
+                prod.description = product_selector.description()
+                prod.manuf = product_selector.manufacturer()
 
-                #Get URLs for the product's slides
-                slides = soup.select("div[class='slide']") # This ensures that we only select the non-customer slides
+                #Slides
+                #-------------------------------------------------------
+                slides = product_selector.slides()
 
                 prod.slide_urls = []
                 for slide in slides:
@@ -162,40 +136,11 @@ def get_product_info(work: Tag, product_index: int = None, *, max_attempts: int 
                     prod.slide_urls.append(url)
 
                 #Product attributes
-                # (body > div[data-hypernova-key='SkuPage'] > main.scrollable > div.specs-container > div.specs-container div.specs-details)
+                #-------------------------------------------------------
                 prod.attrs = {}
                 for pair in soup.select("dl"):
                     prod.attrs[pair.dt.text] = pair.dd.text
-
-                #Get the description
-                #There are many cases we need to consider
-                #-------------------------------------------------------------------
-                descr = soup.select_one("div.summary > div.description")
-
-                #If this description is short, try to find the long one instead
-                if "short" in descr['class']:
-                    descr = soup.select_one("div.summary > div.description.long")
-
-                #After we find the description div, we need to extract all text from p, as well as bullet points
-                #...and concatenate it
-                descr = descr.select("p, li")
-
-                prod.description = ""
-
-                for elem in descr:
-                    if elem.name == "p":
-                        prod.description += elem.text + "\n"
-                    elif elem.name == "li":
-                        prod.description += "- " + elem.text + "\n"
-
-                prod.description = prod.description.strip()
-
-                #Manufacturer
-                # (body > div[data-hypernova-key='SkuPage'] > main.scrollable > div.specs-container > div.manufacturer)
-                manuf_element = soup.select_one("div.manufacturer meta")
-                if manuf_element:
-                    prod.manuf = manuf_element['content']
-
+                        
                 #See if product has variations
                 prod.has_variations = soup.select_one("div.variations") is not None
 
@@ -317,7 +262,7 @@ def work_function(product_index: int, work: Tag, full_path, message_queue: Queue
                     raise BaseException(msg)
                 elif msg.type == Message.Type.PAGE:
                     message_queue.put_nowait(msg)
-                elif msg.type == Message.Type.END: #Debug
+                elif msg.type == Message.Type.FORCE_END: #Debug
                     message_queue.put_nowait(msg)
                     return
 
@@ -541,13 +486,13 @@ def request_category(category: Category, error = None,
             try:
                 for i in range(nprocs):
                     if msg := workers.recv(i):
-                        workers.message_handler(msg, i, frontend)
+                        workers.message_handler(msg, i, frontend, debug_mode=DEBUG_MODE)
                         update_layout(i)
                 
             except KeyboardInterrupt:
                 for i in range(nprocs):
                     if not workers.finished[i] and (msg := workers.recv(i)):
-                        workers.message_handler(msg, i, frontend)
+                        workers.message_handler(msg, i, frontend, debug_mode=DEBUG_MODE)
                         update_layout(i)
                 #break
                 sys.exit()

@@ -1,5 +1,16 @@
-from bs4 import BeautifulSoup
-from typing import NamedTuple
+import requests
+import json
+import os
+import traceback
+
+from typing import NamedTuple, Any
+from dataclasses import dataclass
+from enum import Enum
+
+from multiprocessing import Process, Queue
+from PIL import Image
+from io import BytesIO
+from urllib.parse import urlparse, urlunparse
 
 from selenium import webdriver
 import selenium.webdriver.chrome.options
@@ -9,23 +20,6 @@ from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.support.ui import WebDriverWait
 
 from fake_useragent import UserAgent
-
-import requests
-from PIL import Image
-from io import BytesIO
-
-import json
-
-from urllib.parse import urlparse, urlunparse
-
-import os
-from multiprocessing import Process, Queue
-
-from dataclasses import dataclass
-from enum import Enum
-from typing import Any, Callable
-
-import traceback
 
 from rich.layout import Layout
 from rich.panel import Panel
@@ -54,7 +48,8 @@ def selenium_request(url: str, browser: str = 'Chrome', *, headless: bool = True
 			driver = webdriver.Chrome(options=options)
 		
 		driver.get(url)
-		WebDriverWait(driver, 60).until(
+		#Selenium timeout
+		WebDriverWait(driver, 15).until(
 		lambda d: "Just a moment..." not in d.title
 		)
 		html = driver.page_source
@@ -63,6 +58,7 @@ def selenium_request(url: str, browser: str = 'Chrome', *, headless: bool = True
 		return html
 	except BaseException as e:
 		driver.quit()
+		#Is this where that mysterious "Message:" comes from?
 		raise e
 
 #=======================================================================================
@@ -105,6 +101,7 @@ class Message():
 		ADVANCE = 4
 		PRODUCT = 5
 		PAGE = 6
+		FORCE_END=7
 
 	type: Type = None
 	contents: Any = None
@@ -136,6 +133,10 @@ class Message():
 	@staticmethod
 	def page(page_name=None):
 		return Message(Message.Type.PAGE, page_name)
+
+	@staticmethod
+	def force_end(message):
+		return Message(Message.Type.FORCE_END, message)
 
 #=======================================================================================
 
@@ -220,29 +221,31 @@ class WorkerGroup():
 	#----------------------------------------------------------------
 
 	def dump_errors(self, error):
+		errpath = os.path.join(self.category.full_path, "errors.json")
 		#Remove the handled error from the error file
 		if error is not None:
-			with open(os.path.join(self.category.full_path, "errors.json"), "r") as f:
+			with open(errpath, "r") as f:
 				error_file = json.load(f)
 			
 			self.errors = error_file[1:] + self.errors
 	
 			if len(self.errors) == 0:
-				os.remove(os.path.join(self.category.full_path, "errors.json"))
+				os.remove(errpath)
 	
 		if len(self.errors) > 0:
-			with open(os.path.join(self.category.full_path, "errors.json"), "w") as f:
+			with open(errpath, "w") as f:
 				json.dump(self.errors, f, indent="\t", ensure_ascii=False)
 
 	#----------------------------------------------------------------
 
 	def store_products(self):
-		with open(os.path.join(self.category.full_path, "products.json"), "w") as f:
-			json.dump(self.products, f, indent="\t", ensure_ascii=False)
+		if not all ([c is None for c in self.products]):
+			with open(os.path.join(self.category.full_path, "products.json"), "w") as f:
+				json.dump(self.products, f, indent="\t", ensure_ascii=False)
 
 	#----------------------------------------------------------------
 
-	def message_handler(self, msg: Message, i: int, frontend: Frontend = None):
+	def message_handler(self, msg: Message, i: int, frontend: Frontend = None, debug_mode: bool = False):
 		assert isinstance(msg, Message), f"Expected Message, got {type(msg)}: {msg!r}"
 		#print(msg)
 		try:
@@ -278,14 +281,21 @@ class WorkerGroup():
 					self.finished[i] = True
 
 				case Message.Type.PAGE:
-					frontend.page_filenames[i] = msg.contents
+					if debug_mode:
+						frontend.page_filenames[i] = msg.contents
 				case Message.Type.ADVANCE:
-					cache_msg = " ".join(map(lambda used_cache: "[green]*[/green]" if used_cache else "[red]*[/red]", msg.contents['used_cache']))
+					if debug_mode:
+						cache_msg = " From cache: " + " ".join(map(lambda used_cache: "[green]*[/green]" if used_cache else "[red]*[/red]", msg.contents['used_cache']))
+					else:
+						cache_msg = ""
+					
+					download_line = f"Downloaded image {msg.contents['cur']+1}/{msg.contents['max']}{cache_msg}"
+
 					if msg.contents['first']:
-						if frontend: frontend.append_line(f"Downloaded image {msg.contents['cur']+1}/{msg.contents['max']}. From cache: {cache_msg}", i)
+						if frontend: frontend.append_line(download_line, i)
 					elif frontend:
 						frontend.layout_lines[i] = frontend.layout_lines[i][:-1]
-						frontend.append_line(f"Downloaded image {msg.contents['cur']+1}/{msg.contents['max']}. From cache: {cache_msg}", i)
+						frontend.append_line(download_line, i)
 
 				case Message.Type.END:
 					if frontend: frontend.append_line("Done", i)
@@ -296,6 +306,11 @@ class WorkerGroup():
 				case Message.Type.PRODUCT:
 					if frontend:
 						frontend.append_line(msg.contents['msg'], i)
+
+				#DEBUG
+				case Message.Type.FORCE_END:
+					self.message_handler(Message.info(msg.contents), i, frontend=frontend)
+					self.message_handler(Message.end(), i, frontend=frontend)
 
 				case _:
 					if frontend:

@@ -1,13 +1,16 @@
-from category_crawler import request_category
 import json
 import os
 import shutil
 import argparse
+import pathlib
 import sys
+
 from rich.console import Console
-from helper import Category
 from rich.rule import Rule
 from rich.prompt import Confirm
+
+from helper import Category
+from category_crawler import request_category
 
 console = Console()
 
@@ -40,8 +43,11 @@ def check_for_errors(errpath):
 
     #Check if there are previous errors that need to be addressed
     if os.path.isfile(errpath):
-        with open(errpath, "r") as f:
-            errors = json.load(f)
+        try:
+            with open(errpath, "r") as f:
+                errors = json.load(f)
+        except:
+            print("Error error")
     
     if len(errors) > 5:
         print("This is impossible")
@@ -62,6 +68,9 @@ if __name__ == "__main__":
     parser.add_argument("--head", help="Disable headless mode", action="store_true", default=False)
     args = parser.parse_args()
 
+
+    #Warn the user about the deletion of their data
+    #---------------------------------------------------------------------------------------------------
     if args.clear == "data" or args.clear == "all":
         if not Confirm.ask("\nWARNING: [yellow]Are you sure you want to [red]delete[/red] your data?", default=False):
             console.print("\n[yellow]Aborted.[/yellow]")
@@ -92,9 +101,35 @@ if __name__ == "__main__":
 
         cat = Category(category['url'], category['path'])
         errpath = os.path.join("result", category['path'], "errors.json")
-        errors = check_for_errors(errpath)
+        productpath = pathlib.Path(cat.full_path) / "products.json"
 
-        if len(errors) == 0 or (len(errors) == 5 and all(x['error_type'] == 'product' for x in errors)):
+        #Conditions
+        #--------------------------------------------------------
+
+        #Check if we have any previously complete products for this category
+        try:
+            with open(productpath, "r") as f:
+                products = json.load(f)
+                products_saved = [isinstance(p, dict) for p in products]
+        except:
+            products_saved = [False]*5
+
+        #There is no reason for these files to exist if all products are empty
+        if all([not x for x in products_saved]):
+            if os.path.exists(productpath): os.remove(productpath)
+            if os.path.exists(errpath): os.remove(errpath)
+
+        errors = check_for_errors(errpath)
+        no_errors = len(errors) == 0
+        some_errors = len(errors) > 0
+        all_products_have_failure = len(errors) == 5
+        all_failures_at_start = all(x['error_type'] == 'product' for x in errors)
+                
+        #If this is the first time running the script
+        #...of if there is a mismatch between errors and saved products
+        #...or everything failed the last time, at the very first step
+        #Simply run the script from the beginning, as if nothing happened
+        if (no_errors and not all(products_saved)) or (all_products_have_failure and all_failures_at_start):
             if os.path.exists(errpath): os.remove(errpath)
             console.print(f"[green]Parsing category {category['path']}")
             console.print(Rule(style="green"))
@@ -102,12 +137,12 @@ if __name__ == "__main__":
 
         # Address each error individually
         # An error refers to a specific product of this category
-        elif len(errors) > 0:
+        elif some_errors:
             console.print(f"[yellow]Error recovery for category {category['path']}")
             console.print(Rule(style="yellow"))
             for error in errors:
                 request_category(cat, error, **request_args)
-
+        
         #Check if category has already been parsed, then skip it
-        elif os.path.isfile(os.path.join("result", category['path'], "products.json")):
-            print(f"[yellow]Skipping category {category['path']}")
+        elif all(products_saved):
+           console.print(f"[yellow]Skipping category {category['path']}")
