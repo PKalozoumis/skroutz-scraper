@@ -10,7 +10,7 @@ This repository technically has two parts:
 - The **Skroutz scraper**, which takes a list of product categories and extracts their products
 - The **WordPress/WooCommerce** part, which provides code for inserting categories, products, images, brands, attributes and WOOF / HUSKY filters, through the REST API, and, if necessary, into the database directly
 > [!NOTE]
-> The WordPress part is on a separate branch, as it has not been tested since April 2025, and I don't want go anywhere near it. This repository is primarily about the scraper.
+> The WordPress part is on a separate branch, as it has not been tested since April 2025, and I don't want to go anywhere near it. This repository is primarily about the scraper.
 
 This eventually helped me scrape 100 products, spread across 20 categories. And yes, I did, in fact, have to drop and insert the products multiple times...
 
